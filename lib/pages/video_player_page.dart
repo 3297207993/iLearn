@@ -324,12 +324,6 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
     );
   }
 
-  String get _viewModeLabel => switch (_viewMode) {
-    1 => '左',
-    2 => '右',
-    _ => '双',
-  };
-
   /// 视频视图入口：只占一个按钮的宽度，点击后展开 双屏 / 左视频 / 右视频。
   Widget _buildViewModeButton() {
     return PopupMenuButton<int>(
@@ -359,14 +353,7 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(
-              _viewModeLabel,
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
+            _ViewModeIcon(_viewMode),
             const Icon(Icons.arrow_drop_down, color: Colors.white, size: 18),
           ],
         ),
@@ -380,11 +367,13 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
       height: 44,
       child: Row(
         children: [
+          _ViewModeIcon(value),
+          const SizedBox(width: 12),
           Text(
             label,
             style: const TextStyle(color: Colors.white, fontSize: 14),
           ),
-          const SizedBox(width: 10),
+          const Spacer(),
           if (_viewMode == value)
             const Icon(Icons.check, size: 16, color: Colors.white),
         ],
@@ -539,6 +528,41 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// 用两个小窗格表示视频视图：双屏是两个实心格，单看某一侧时该侧实心、
+/// 另一侧只剩描边。
+class _ViewModeIcon extends StatelessWidget {
+  final int mode;
+
+  const _ViewModeIcon(this.mode);
+
+  @override
+  Widget build(BuildContext context) {
+    Widget pane({required bool active}) {
+      return Container(
+        width: 8,
+        height: 13,
+        decoration: BoxDecoration(
+          color: active ? Colors.white : Colors.transparent,
+          border: Border.all(color: active ? Colors.white : Colors.white38),
+          borderRadius: BorderRadius.circular(2),
+        ),
+      );
+    }
+
+    return SizedBox(
+      width: 20,
+      height: 13,
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          pane(active: mode != 2),
+          pane(active: mode != 1),
+        ],
       ),
     );
   }
