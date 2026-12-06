@@ -2,6 +2,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:ilearn/models/video_class_info.dart';
+import 'package:ilearn/models/video_point_info.dart';
+import 'package:ilearn/util/app_log.dart';
 import 'package:ilearn/util/ilearn_api.dart';
 import 'package:ilearn/widgets/double_video_player.dart';
 
@@ -23,6 +25,10 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
   List<VideoItem> _videoList = [];
   bool _isLoading = true;
   String? _error;
+
+  /// 字幕时间轴；加载失败或接口无字幕时为 null。
+  VideoPointInfo? _pointInfo;
+  bool _showSubtitles = true;
 
   DoubleVideoController? _controller;
 
@@ -47,8 +53,7 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
 
   Future<void> _loadVideoInfo() async {
     try {
-      final info =
-          await IlearnApi.instance.videoClassInfo(widget.resourceId);
+      final info = await IlearnApi.instance.videoClassInfo(widget.resourceId);
       final videoList = info.videoList;
 
       if (!mounted) return;
@@ -58,6 +63,8 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
       });
 
       _initController();
+      // 字幕不阻塞视频起播，失败时静默降级为无字幕。
+      unawaited(_loadSubtitles());
     } catch (e) {
       if (mounted) {
         setState(() {
@@ -68,9 +75,21 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
     }
   }
 
+  Future<void> _loadSubtitles() async {
+    try {
+      final pointInfo = await IlearnApi.instance.videoPointInfo(
+        widget.resourceId,
+      );
+      if (!mounted) return;
+      setState(() => _pointInfo = pointInfo);
+      log.i('字幕加载完成：${pointInfo.textInfo.length} 条');
+    } catch (e) {
+      log.w('字幕加载失败：$e');
+    }
+  }
+
   void _initController() {
-    final controller =
-        DoubleVideoController(videoList: _videoList);
+    final controller = DoubleVideoController(videoList: _videoList);
     controller.state.addListener(_onStateChanged);
     _controller = controller;
     controller.initialize();
@@ -125,18 +144,18 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
 
   List<String> get _labels => _videoList.map((e) => e.videoName).toList();
 
+  bool get _hasSubtitles => _pointInfo?.textInfo.isNotEmpty ?? false;
+
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: Colors.black,
-      body: _buildBody(),
-    );
+    return Scaffold(backgroundColor: Colors.black, body: _buildBody());
   }
 
   Widget _buildBody() {
     if (_isLoading) {
       return const Center(
-          child: CircularProgressIndicator(color: Colors.white));
+        child: CircularProgressIndicator(color: Colors.white),
+      );
     }
     if (_error != null) {
       return Center(
@@ -145,23 +164,26 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
           children: [
             Text(_error!, style: const TextStyle(color: Colors.white)),
             const SizedBox(height: 16),
-            ElevatedButton(
-                onPressed: _loadVideoInfo, child: const Text('重试')),
+            ElevatedButton(onPressed: _loadVideoInfo, child: const Text('重试')),
           ],
         ),
       );
     }
     if (_videoList.isEmpty) {
       return const Center(
-          child: Text('暂无视频', style: TextStyle(color: Colors.white)));
+        child: Text('暂无视频', style: TextStyle(color: Colors.white)),
+      );
     }
     if (_controller == null) {
       return const Center(
-          child: CircularProgressIndicator(color: Colors.white));
+        child: CircularProgressIndicator(color: Colors.white),
+      );
     }
 
     final controller = _controller!;
     final state = controller.state.value;
+    final position = _isSeeking ? _dragPosition : state.position;
+    final cue = _showSubtitles ? _pointInfo?.textAt(position) : null;
 
     return Stack(
       fit: StackFit.expand,
@@ -178,20 +200,56 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
         if (!state.isPlaying && !state.buffering)
           Center(
             child: IconButton(
-              icon: const Icon(Icons.play_circle_fill,
-                  color: Colors.white70, size: 64),
+              icon: const Icon(
+                Icons.play_circle_fill,
+                color: Colors.white70,
+                size: 64,
+              ),
               onPressed: controller.togglePlayPause,
             ),
           ),
         if (state.buffering)
-          const Center(
-            child: CircularProgressIndicator(color: Colors.white),
-          ),
+          const Center(child: CircularProgressIndicator(color: Colors.white)),
+        if (cue != null && cue.hasText) _buildSubtitle(cue),
         if (_showControls) ...[
           _buildTopBar(controller),
           _buildBottomControls(controller, state),
         ],
       ],
+    );
+  }
+
+  /// 字幕显示在画面底部；控制栏出现时上移，避免与进度条/按钮重叠。
+  Widget _buildSubtitle(VideoTextInfo cue) {
+    final safeBottom = MediaQuery.of(context).padding.bottom;
+    return AnimatedPositioned(
+      duration: const Duration(milliseconds: 200),
+      curve: Curves.easeOut,
+      left: 32,
+      right: 32,
+      bottom: (_showControls ? 132.0 : 24.0) + safeBottom,
+      child: IgnorePointer(
+        child: Center(
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+            decoration: BoxDecoration(
+              color: Colors.black.withValues(alpha: 0.55),
+              borderRadius: BorderRadius.circular(6),
+            ),
+            child: Text(
+              cue.text,
+              textAlign: TextAlign.center,
+              maxLines: 3,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 18,
+                height: 1.35,
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 
@@ -228,6 +286,19 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
                 overflow: TextOverflow.ellipsis,
               ),
             ),
+            if (_hasSubtitles)
+              IconButton(
+                icon: Icon(
+                  _showSubtitles ? Icons.subtitles : Icons.subtitles_off,
+                  color: Colors.white,
+                  size: 22,
+                ),
+                onPressed: () {
+                  setState(() => _showSubtitles = !_showSubtitles);
+                  _resetControlsTimer();
+                },
+                tooltip: _showSubtitles ? '关闭字幕' : '开启字幕',
+              ),
             if (_videoList.length > 1) ...[
               IconButton(
                 icon: Icon(
@@ -245,8 +316,11 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
               ),
               if (_viewMode != 0)
                 IconButton(
-                  icon: const Icon(Icons.swap_horiz,
-                      color: Colors.white, size: 22),
+                  icon: const Icon(
+                    Icons.swap_horiz,
+                    color: Colors.white,
+                    size: 22,
+                  ),
                   onPressed: () {
                     setState(() => _viewMode = _viewMode == 1 ? 2 : 1);
                     _resetControlsTimer();
@@ -261,7 +335,9 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
   }
 
   Widget _buildBottomControls(
-      DoubleVideoController controller, DoubleVideoState state) {
+    DoubleVideoController controller,
+    DoubleVideoState state,
+  ) {
     final position = _isSeeking ? _dragPosition : state.position;
 
     return Positioned(
@@ -294,17 +370,19 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
                 Expanded(
                   child: SliderTheme(
                     data: SliderThemeData(
-                      thumbShape:
-                          const RoundSliderThumbShape(enabledThumbRadius: 6),
+                      thumbShape: const RoundSliderThumbShape(
+                        enabledThumbRadius: 6,
+                      ),
                       trackHeight: 2,
-                      overlayShape:
-                          const RoundSliderOverlayShape(overlayRadius: 12),
+                      overlayShape: const RoundSliderOverlayShape(
+                        overlayRadius: 12,
+                      ),
                     ),
                     child: Slider(
                       value: state.duration.inMilliseconds > 0
                           ? (position.inMilliseconds /
-                                  state.duration.inMilliseconds)
-                              .clamp(0.0, 1.0)
+                                    state.duration.inMilliseconds)
+                                .clamp(0.0, 1.0)
                           : 0,
                       onChanged: (value) {
                         setState(() {
@@ -316,10 +394,12 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
                         });
                       },
                       onChangeEnd: (value) {
-                        controller.seekTo(Duration(
-                          milliseconds:
-                              (state.duration.inMilliseconds * value).round(),
-                        ));
+                        controller.seekTo(
+                          Duration(
+                            milliseconds:
+                                (state.duration.inMilliseconds * value).round(),
+                          ),
+                        );
                         setState(() {
                           _isSeeking = false;
                           _dragPosition = Duration.zero;
@@ -339,8 +419,11 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 IconButton(
-                  icon: const Icon(Icons.replay_10,
-                      color: Colors.white, size: 28),
+                  icon: const Icon(
+                    Icons.replay_10,
+                    color: Colors.white,
+                    size: 28,
+                  ),
                   onPressed: () =>
                       controller.seekRelative(const Duration(seconds: -10)),
                 ),
@@ -357,8 +440,11 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
                 ),
                 const SizedBox(width: 8),
                 IconButton(
-                  icon: const Icon(Icons.forward_10,
-                      color: Colors.white, size: 28),
+                  icon: const Icon(
+                    Icons.forward_10,
+                    color: Colors.white,
+                    size: 28,
+                  ),
                   onPressed: () =>
                       controller.seekRelative(const Duration(seconds: 10)),
                 ),

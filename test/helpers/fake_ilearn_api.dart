@@ -2,6 +2,7 @@ import 'package:ilearn/models/class_list.dart';
 import 'package:ilearn/models/live_record.dart';
 import 'package:ilearn/models/term.dart';
 import 'package:ilearn/models/video_class_info.dart';
+import 'package:ilearn/models/video_point_info.dart';
 import 'package:ilearn/util/ilearn_api.dart';
 
 /// 可注入返回值的 [IlearnApi] 测试替身。
@@ -14,17 +15,18 @@ class FakeIlearnApi extends IlearnApi {
     this.classListHandler,
     this.liveAndRecordListHandler,
     this.videoClassInfoHandler,
+    this.videoPointInfoHandler,
   });
 
   final Future<List<Term>> Function()? termListHandler;
   final Future<ClassListData> Function(int termYear, int term)?
-      classListHandler;
-  final Future<List<LiveRecord>> Function(
-    String teachClassId,
-    String termId,
-  )? liveAndRecordListHandler;
+  classListHandler;
+  final Future<List<LiveRecord>> Function(String teachClassId, String termId)?
+  liveAndRecordListHandler;
   final Future<VideoClassInfo> Function(String resourceId)?
-      videoClassInfoHandler;
+  videoClassInfoHandler;
+  final Future<VideoPointInfo> Function(String resourceId)?
+  videoPointInfoHandler;
 
   /// 记录调用参数，便于断言页面传参是否正确。
   int classListCallCount = 0;
@@ -33,6 +35,7 @@ class FakeIlearnApi extends IlearnApi {
   String? lastTeachClassId;
   String? lastTermId;
   String? lastResourceId;
+  String? lastPointResourceId;
 
   @override
   Future<List<Term>> termList() {
@@ -69,5 +72,12 @@ class FakeIlearnApi extends IlearnApi {
       return Future.error(UnimplementedError('videoClassInfo not stubbed'));
     }
     return handler(resourceId);
+  }
+
+  @override
+  Future<VideoPointInfo> videoPointInfo(String resourceId) {
+    lastPointResourceId = resourceId;
+    return videoPointInfoHandler?.call(resourceId) ??
+        Future.value(const VideoPointInfo(textInfo: []));
   }
 }

@@ -12,6 +12,7 @@ import 'package:ilearn/models/json_parsing.dart';
 import 'package:ilearn/models/live_record.dart';
 import 'package:ilearn/models/term.dart';
 import 'package:ilearn/models/video_class_info.dart';
+import 'package:ilearn/models/video_point_info.dart';
 import 'package:ilearn/util/app_log.dart';
 import 'package:ilearn/util/sso_parsing.dart';
 
@@ -37,7 +38,8 @@ class IlearnApi {
   static IOHttpClientAdapter _insecureAdapter() {
     return IOHttpClientAdapter(
       createHttpClient: () {
-        final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
+        final client = HttpClient()
+          ..connectionTimeout = const Duration(seconds: 15);
         client.badCertificateCallback = (_, _, _) => true;
         return client;
       },
@@ -164,8 +166,10 @@ class IlearnApi {
     final cookies = await _cookieJar.loadForRequest(
       Uri.parse(AppConstants.ilearntecService),
     );
-    log.i('SSO: collected ${cookies.length} cookies for ilearntec: '
-        '${cookies.map((c) => c.name).join(',')}');
+    log.i(
+      'SSO: collected ${cookies.length} cookies for ilearntec: '
+      '${cookies.map((c) => c.name).join(',')}',
+    );
 
     return true;
   }
@@ -458,5 +462,63 @@ class IlearnApi {
     return VideoClassInfo.fromJson(
       unwrapApiData(Map<String, dynamic>.from(decoded)),
     );
+  }
+
+  /// 获取录播课字幕/讲稿时间轴
+  ///
+  /// [resourceId] 资源ID
+  ///
+  /// 返回值结构：
+  /// ```
+  /// {
+  ///   "data": {
+  ///     "textInfo": [
+  ///       {
+  ///         "id": 分段ID,
+  ///         "videoClassId": 视频分类ID（可能为空）,
+  ///         "isPhase": 是否为句子起点（1=是）,
+  ///         "isEndPhase": 是否为句子终点,
+  ///         "etext": 扩展文本,
+  ///         "absoluStartTime": 绝对开始时间,
+  ///         "absoluEndTime": 绝对结束时间,
+  ///         "startTime": 开始时间（毫秒）,
+  ///         "endTime": 结束时间（毫秒）,
+  ///         "text": 字幕文本,
+  ///         "isPptPhase": 是否为PPT阶段文本,
+  ///         "createTime": 创建时间,
+  ///         "resourceId": 资源ID,
+  ///         "speaker": 说话人,
+  ///         "english": 英文文本,
+  ///         "languageCode": 语言代码,
+  ///         "audioPath": 音频路径,
+  ///         "type": 类型,
+  ///         "lang": 语言,
+  ///         "schoolId": 学校ID,
+  ///         "file": 文件
+  ///       }
+  ///     ]
+  ///   }
+  /// }
+  /// ```
+  /// 部分环境返回的响应没有 `code`/`status` 信封，只有 `data`，这里两种都兼容。
+  Future<VideoPointInfo> videoPointInfo(String resourceId) async {
+    // 与 videoClassInfo 同属资源域，需带 CAS 会话；_sessionGet 会手动跟随重定向。
+    final base = '${AppConstants.httpsPrefix}${AppConstants.resourceDomain}';
+    final body = await _sessionGet(
+      '$base/resource-center/videoclass/videoPointInfo'
+      '?resourceId=${Uri.encodeQueryComponent(resourceId)}',
+    );
+    final decoded = jsonDecode(body);
+    if (decoded is! Map) {
+      throw const IlearnApiException('获取字幕信息失败');
+    }
+    final map = Map<String, dynamic>.from(decoded);
+    final data = map.containsKey('code') || map.containsKey('status')
+        ? unwrapApiData(map)
+        : map['data'];
+    if (data is! Map) {
+      throw const IlearnApiException('获取字幕信息失败');
+    }
+    return VideoPointInfo.fromJson(Map<String, dynamic>.from(data));
   }
 }
