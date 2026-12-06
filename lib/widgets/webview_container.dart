@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import '../constants/app_constants.dart';
+import '../util/sso_parsing.dart';
 
 /// WebView容器组件
 ///
@@ -24,13 +25,6 @@ class _WebViewContainerState extends State<WebViewContainer> {
   late WebViewController _controller;
   bool _handled = false;
 
-  bool _isRelayUrl(String url) {
-    final uri = Uri.tryParse(url);
-    if (uri == null) return false;
-    return uri.host == AppConstants.jwcIdentityRelayHost &&
-        uri.path.startsWith(AppConstants.jwcIdentityRelayPath);
-  }
-
   @override
   void initState() {
     super.initState();
@@ -41,7 +35,7 @@ class _WebViewContainerState extends State<WebViewContainer> {
         NavigationDelegate(
           onNavigationRequest: (request) {
             final url = request.url.toString();
-            if (!_handled && _isRelayUrl(url)) {
+            if (!_handled && isSsoRelayUrl(url)) {
               _handled = true;
               widget.onSsoRelay(url);
               return NavigationDecision.prevent;
@@ -51,7 +45,7 @@ class _WebViewContainerState extends State<WebViewContainer> {
           onPageFinished: (url) async {
             // 兜底：若上方拦截未触发（个别平台依赖其加载完再回调），
             // 则仍以跳板页地址为准，交由上层接管。
-            if (!_handled && _isRelayUrl(url)) {
+            if (!_handled && isSsoRelayUrl(url)) {
               _handled = true;
               widget.onSsoRelay(url);
             }
