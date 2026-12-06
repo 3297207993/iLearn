@@ -20,9 +20,11 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
+      # 与 test.yml、本地开发环境保持一致，避免 latest stable 要求更高的 Gradle。
+      # 升级 Flutter 时需同步修改此处（并同时升级 android 的 Gradle/AGP）。
       - uses: subosito/flutter-action@v2
         with:
-          channel: 'stable'
+          flutter-version: '3.41.1'
           cache: true
 
       - run: flutter pub get
