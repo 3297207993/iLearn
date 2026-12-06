@@ -32,6 +32,7 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
 
   DoubleVideoController? _controller;
 
+  /// 视频视图：0 = 并排双屏，1 = 只看左侧视频（视频1），2 = 只看右侧视频（视频2）。
   int _viewMode = 0;
   bool _showControls = true;
   bool _isSeeking = false;
@@ -317,50 +318,76 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
                 overflow: TextOverflow.ellipsis,
               ),
             ),
-            if (_hasSubtitles)
-              IconButton(
-                icon: Icon(
-                  _showSubtitles ? Icons.subtitles : Icons.subtitles_off,
-                  color: Colors.white,
-                  size: 22,
-                ),
-                onPressed: () {
-                  setState(() => _showSubtitles = !_showSubtitles);
-                  _resetControlsTimer();
-                },
-                tooltip: _showSubtitles ? '关闭字幕' : '开启字幕',
-              ),
-            if (_videoList.length > 1) ...[
-              IconButton(
-                icon: Icon(
-                  _viewMode == 0
-                      ? Icons.fullscreen
-                      : Icons.view_column_outlined,
-                  color: Colors.white,
-                  size: 22,
-                ),
-                onPressed: () {
-                  setState(() => _viewMode = _viewMode == 0 ? 1 : 0);
-                  _resetControlsTimer();
-                },
-                tooltip: _viewMode == 0 ? '全屏' : '并排',
-              ),
-              if (_viewMode != 0)
-                IconButton(
-                  icon: const Icon(
-                    Icons.swap_horiz,
-                    color: Colors.white,
-                    size: 22,
-                  ),
-                  onPressed: () {
-                    setState(() => _viewMode = _viewMode == 1 ? 2 : 1);
-                    _resetControlsTimer();
-                  },
-                  tooltip: '切换视频',
-                ),
-            ],
           ],
         ),
+      ),
+    );
+  }
+
+  String get _viewModeLabel => switch (_viewMode) {
+    1 => '左',
+    2 => '右',
+    _ => '双',
+  };
+
+  /// 视频视图入口：只占一个按钮的宽度，点击后展开 双屏 / 左视频 / 右视频。
+  Widget _buildViewModeButton() {
+    return PopupMenuButton<int>(
+      tooltip: '视频视图',
+      initialValue: _viewMode,
+      color: const Color(0xF0252525),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+      // 菜单展开期间不自动隐藏控制栏，否则按钮会连同菜单锚点一起消失。
+      onOpened: () => _controlsTimer?.cancel(),
+      onCanceled: _resetControlsTimer,
+      onSelected: (value) {
+        setState(() => _viewMode = value);
+        _resetControlsTimer();
+      },
+      itemBuilder: (context) => [
+        _buildViewModeMenuItem(0, '双屏'),
+        _buildViewModeMenuItem(1, '左视频'),
+        _buildViewModeMenuItem(2, '右视频'),
+      ],
+      child: Container(
+        padding: const EdgeInsets.only(left: 10, right: 2, top: 6, bottom: 6),
+        decoration: BoxDecoration(
+          color: Colors.black26,
+          borderRadius: BorderRadius.circular(6),
+          border: Border.all(color: Colors.white38),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              _viewModeLabel,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const Icon(Icons.arrow_drop_down, color: Colors.white, size: 18),
+          ],
+        ),
+      ),
+    );
+  }
+
+  PopupMenuItem<int> _buildViewModeMenuItem(int value, String label) {
+    return PopupMenuItem<int>(
+      value: value,
+      height: 44,
+      child: Row(
+        children: [
+          Text(
+            label,
+            style: const TextStyle(color: Colors.white, fontSize: 14),
+          ),
+          const SizedBox(width: 10),
+          if (_viewMode == value)
+            const Icon(Icons.check, size: 16, color: Colors.white),
+        ],
       ),
     );
   }
@@ -447,8 +474,29 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
               ],
             ),
             Row(
-              mainAxisAlignment: MainAxisAlignment.center,
               children: [
+                // 两侧等宽的 Expanded 保证中间的播放按钮组始终居中。
+                Expanded(
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: _hasSubtitles
+                        ? IconButton(
+                            icon: Icon(
+                              _showSubtitles
+                                  ? Icons.subtitles
+                                  : Icons.subtitles_off,
+                              color: Colors.white,
+                              size: 26,
+                            ),
+                            onPressed: () {
+                              setState(() => _showSubtitles = !_showSubtitles);
+                              _resetControlsTimer();
+                            },
+                            tooltip: _showSubtitles ? '关闭字幕' : '开启字幕',
+                          )
+                        : const SizedBox.shrink(),
+                  ),
+                ),
                 IconButton(
                   icon: const Icon(
                     Icons.replay_10,
@@ -478,6 +526,14 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
                   ),
                   onPressed: () =>
                       controller.seekRelative(const Duration(seconds: 10)),
+                ),
+                Expanded(
+                  child: Align(
+                    alignment: Alignment.centerRight,
+                    child: _videoList.length > 1
+                        ? _buildViewModeButton()
+                        : const SizedBox.shrink(),
+                  ),
                 ),
               ],
             ),
