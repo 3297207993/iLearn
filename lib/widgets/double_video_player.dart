@@ -45,6 +45,9 @@ class DoubleVideoController {
     _player2 = Player();
     controller1 = VideoController(_player1);
     controller2 = VideoController(_player2);
+    // 第二路只用于画面（HDMI/PPT），同时从音量和音轨层面静音：
+    // setVolume(0) 仍会创建并持续驱动一个 Android AudioTrack，
+    // 之后在 initialize() 中还会用 setAudioTrack(no) 彻底禁用其音频。
     _player2.setVolume(0);
     state = ValueNotifier(_readState());
   }
@@ -73,6 +76,9 @@ class DoubleVideoController {
     if (videoList.length > 1) {
       await _player2.open(Media(_cleanUrl(videoList[1].videoPath)),
           play: false);
+      // 彻底禁用第二路音频：不再解码，也不会创建 AudioTrack，
+      // 可减少一路音频输出的 stop/start 与资源占用。
+      await _player2.setAudioTrack(AudioTrack.no());
     }
 
     _setupListeners();
@@ -118,12 +124,25 @@ class DoubleVideoController {
   }
 
   void _startSyncTimer() {
-    _syncTimer = Timer.periodic(const Duration(milliseconds: 300), (_) {
+    bool syncSeekInFlight = false;
+    _syncTimer = Timer.periodic(const Duration(milliseconds: 1000), (_) async {
       if (!state.value.isPlaying) return;
+
+      // 任一路正在缓冲时 seek 没有意义：seek 会清空 demuxer 缓存并重置音频输出，
+      // 导致下游重新缓冲，下一次 tick 又触发 seek，形成 seek 风暴
+      // （表现为 logcat 里反复出现 AudioTrack stop/start）。
+      if (_player1.state.buffering || _player2.state.buffering) return;
+      if (syncSeekInFlight) return;
+
       final pos1 = _player1.state.position;
       final pos2 = _player2.state.position;
-      if ((pos1 - pos2).abs() > const Duration(milliseconds: 500)) {
-        _player2.seek(pos1);
+      if ((pos1 - pos2).abs() <= const Duration(milliseconds: 1500)) return;
+
+      syncSeekInFlight = true;
+      try {
+        await _player2.seek(pos1);
+      } finally {
+        syncSeekInFlight = false;
       }
     });
   }
