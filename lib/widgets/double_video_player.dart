@@ -6,6 +6,8 @@ import 'package:media_kit_video/media_kit_video.dart';
 
 /// 双视频播放的运行时状态。
 class DoubleVideoState {
+  /// 用户的播放意图（不是某一路 player 当下的解码状态）：
+  /// 缓冲同步暂停、从属路被暂停时仍保持为 true。
   final bool isPlaying;
   final bool isSeeking;
   final bool buffering;
@@ -40,11 +42,38 @@ class DoubleVideoState {
 /// 双视频播放器的核心逻辑：两个 [Player] 的加载、主从同步、缓冲等待、
 /// 播放/暂停/跳转。状态通过 [state] 暴露，方法可直接调用。
 class DoubleVideoController {
-  DoubleVideoController({required this.videoList}) {
-    _player1 = Player();
-    _player2 = Player();
-    controller1 = VideoController(_player1);
-    controller2 = VideoController(_player2);
+  DoubleVideoController({required List<VideoItem> videoList})
+      : this._(
+          videoList: videoList,
+          player1: Player(),
+          player2: Player(),
+        );
+
+  /// 测试用构造：注入自定义 [Player]（通常是挂载假 [PlatformPlayer] 的实例），
+  /// 不创建依赖渲染管线的 [VideoController]。
+  @visibleForTesting
+  DoubleVideoController.withPlayers({
+    required List<VideoItem> videoList,
+    required Player player1,
+    required Player player2,
+  }) : this._(
+          videoList: videoList,
+          player1: player1,
+          player2: player2,
+          attachVideoOutput: false,
+        );
+
+  DoubleVideoController._({
+    required this.videoList,
+    required Player player1,
+    required Player player2,
+    bool attachVideoOutput = true,
+  })  : _player1 = player1,
+        _player2 = player2 {
+    if (attachVideoOutput) {
+      controller1 = VideoController(_player1);
+      controller2 = VideoController(_player2);
+    }
     // 第二路只用于画面（HDMI/PPT），同时从音量和音轨层面静音：
     // setVolume(0) 仍会创建并持续驱动一个 Android AudioTrack，
     // 之后在 initialize() 中还会用 setAudioTrack(no) 彻底禁用其音频。
@@ -53,8 +82,8 @@ class DoubleVideoController {
   }
 
   final List<VideoItem> videoList;
-  late final Player _player1;
-  late final Player _player2;
+  final Player _player1;
+  final Player _player2;
   late final VideoController controller1;
   late final VideoController controller2;
 
@@ -91,12 +120,15 @@ class DoubleVideoController {
     _subs.add(_player1.stream.position.listen((_) => _publishState()));
     _subs.add(_player1.stream.buffering.listen((_) => _handleBuffering()));
     _subs.add(_player2.stream.buffering.listen((_) => _handleBuffering()));
+    _subs.add(_player1.stream.completed.listen(_handleCompleted));
   }
 
   DoubleVideoState _readState() {
     final p1 = _player1.state;
     return DoubleVideoState(
-      isPlaying: p1.playing,
+      // 用播放意图而不是 p1.playing：缓冲同步会主动 pause 掉未缓冲的那一路，
+      // 直接用 p1.playing 会让 UI 图标翻转，并让 togglePlayPause 判断反转。
+      isPlaying: _wantPlay,
       position: p1.position,
       duration: p1.duration,
       buffering: p1.buffering || _player2.state.buffering,
@@ -121,6 +153,15 @@ class DoubleVideoController {
       _player1.play();
       _player2.play();
     }
+  }
+
+  /// 播放到结尾时复位播放意图，否则 [DoubleVideoState.isPlaying] 会一直为 true。
+  void _handleCompleted(bool completed) {
+    if (!completed) return;
+    _wantPlay = false;
+    _player1.pause();
+    _player2.pause();
+    _publishState();
   }
 
   void _startSyncTimer() {
@@ -151,16 +192,20 @@ class DoubleVideoController {
     _wantPlay = true;
     _player1.play();
     _player2.play();
+    // 不能只依赖 playing 流：缓冲同步已经 pause 过某一路时，
+    // 再次 pause/play 不会产生新的流事件，状态就会停在旧值上。
+    _publishState();
   }
 
   void pause() {
     _wantPlay = false;
     _player1.pause();
     _player2.pause();
+    _publishState();
   }
 
   void togglePlayPause() {
-    if (state.value.isPlaying) {
+    if (_wantPlay) {
       pause();
     } else {
       play();
