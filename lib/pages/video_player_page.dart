@@ -39,6 +39,9 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
 
   Timer? _controlsTimer;
 
+  /// 用于检测 isPlaying 的跳变（起播/暂停），避免每帧重排定时器。
+  bool _wasPlaying = false;
+
   @override
   void initState() {
     super.initState();
@@ -52,6 +55,13 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
   }
 
   Future<void> _loadVideoInfo() async {
+    // 重试时必须先回到加载态并清掉旧错误，否则会一直停在错误页上。
+    if (!_isLoading || _error != null) {
+      setState(() {
+        _isLoading = true;
+        _error = null;
+      });
+    }
     try {
       final info = await IlearnApi.instance.videoClassInfo(widget.resourceId);
       final videoList = info.videoList;
@@ -62,10 +72,13 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
         _isLoading = false;
       });
 
-      _initController();
+      if (videoList.isNotEmpty) {
+        _initController();
+      }
       // 字幕不阻塞视频起播，失败时静默降级为无字幕。
       unawaited(_loadSubtitles());
     } catch (e) {
+      log.w('加载视频信息失败：$e');
       if (mounted) {
         setState(() {
           _error = '加载视频信息失败';
@@ -92,12 +105,33 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
     final controller = DoubleVideoController(videoList: _videoList);
     controller.state.addListener(_onStateChanged);
     _controller = controller;
-    controller.initialize();
     _resetControlsTimer();
+    unawaited(_initializeController(controller));
+  }
+
+  Future<void> _initializeController(DoubleVideoController controller) async {
+    try {
+      await controller.initialize();
+    } catch (e) {
+      log.w('双视频初始化失败：$e');
+      if (!mounted) return;
+      controller.state.removeListener(_onStateChanged);
+      controller.dispose();
+      if (identical(_controller, controller)) _controller = null;
+      setState(() => _error = '视频加载失败');
+    }
   }
 
   void _onStateChanged() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    // 播放状态翻转时要重排控制栏定时器：起播后 3 秒自动隐藏，暂停时保持可见。
+    final playing = _controller?.state.value.isPlaying ?? false;
+    if (playing != _wasPlaying) {
+      _wasPlaying = playing;
+      if (!playing) _showControls = true;
+      _resetControlsTimer();
+    }
+    setState(() {});
   }
 
   void _resetControlsTimer() {
@@ -133,11 +167,8 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
     _controlsTimer?.cancel();
     _controller?.state.removeListener(_onStateChanged);
     _controller?.dispose();
-    SystemChrome.setPreferredOrientations([
-      DeviceOrientation.portraitUp,
-      DeviceOrientation.landscapeLeft,
-      DeviceOrientation.landscapeRight,
-    ]);
+    // 播放页是唯一允许横屏的页面，返回时恢复竖屏。
+    SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     super.dispose();
   }
