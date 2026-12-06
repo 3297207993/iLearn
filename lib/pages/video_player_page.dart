@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:ilearn/models/video_class_info.dart';
 import 'package:ilearn/util/ilearn_api.dart';
 import 'package:ilearn/widgets/double_video_player.dart';
 
@@ -19,7 +20,7 @@ class VideoPlayerPage extends StatefulWidget {
 }
 
 class _VideoPlayerPageState extends State<VideoPlayerPage> {
-  List<Map<String, dynamic>> _videoList = [];
+  List<VideoItem> _videoList = [];
   bool _isLoading = true;
   String? _error;
 
@@ -46,10 +47,9 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
 
   Future<void> _loadVideoInfo() async {
     try {
-      final result = await IlearnApi.instance.videoClassInfo(widget.resourceId);
-      final data = result['data'] as Map<String, dynamic>;
-      final videoList =
-          (data['videoList'] as List).cast<Map<String, dynamic>>();
+      final info =
+          await IlearnApi.instance.videoClassInfo(widget.resourceId);
+      final videoList = info.videoList;
 
       if (!mounted) return;
       setState(() {
@@ -123,9 +123,7 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
     super.dispose();
   }
 
-  List<String> get _labels => _videoList
-      .map((e) => (e['videoName'] as String?) ?? '')
-      .toList();
+  List<String> get _labels => _videoList.map((e) => e.videoName).toList();
 
   @override
   Widget build(BuildContext context) {

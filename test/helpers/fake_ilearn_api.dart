@@ -1,0 +1,73 @@
+import 'package:ilearn/models/class_list.dart';
+import 'package:ilearn/models/live_record.dart';
+import 'package:ilearn/models/term.dart';
+import 'package:ilearn/models/video_class_info.dart';
+import 'package:ilearn/util/ilearn_api.dart';
+
+/// 可注入返回值的 [IlearnApi] 测试替身。
+///
+/// 页面通过 [IlearnApi.instance] 取 API，测试中先赋值本类实例，
+/// 再让各 handler 返回固定的数据或抛出异常。
+class FakeIlearnApi extends IlearnApi {
+  FakeIlearnApi({
+    this.termListHandler,
+    this.classListHandler,
+    this.liveAndRecordListHandler,
+    this.videoClassInfoHandler,
+  });
+
+  final Future<List<Term>> Function()? termListHandler;
+  final Future<ClassListData> Function(int termYear, int term)?
+      classListHandler;
+  final Future<List<LiveRecord>> Function(
+    String teachClassId,
+    String termId,
+  )? liveAndRecordListHandler;
+  final Future<VideoClassInfo> Function(String resourceId)?
+      videoClassInfoHandler;
+
+  /// 记录调用参数，便于断言页面传参是否正确。
+  int classListCallCount = 0;
+  int? lastTermYear;
+  int? lastTerm;
+  String? lastTeachClassId;
+  String? lastTermId;
+  String? lastResourceId;
+
+  @override
+  Future<List<Term>> termList() {
+    return termListHandler?.call() ?? Future.value(const []);
+  }
+
+  @override
+  Future<ClassListData> classList(int termYear, int term) {
+    classListCallCount++;
+    lastTermYear = termYear;
+    lastTerm = term;
+    return classListHandler?.call(termYear, term) ??
+        Future.value(
+          const ClassListData(pageConfig: PageConfig(), dataList: []),
+        );
+  }
+
+  @override
+  Future<List<LiveRecord>> liveAndRecordList(
+    String teachClassId,
+    String termId,
+  ) {
+    lastTeachClassId = teachClassId;
+    lastTermId = termId;
+    return liveAndRecordListHandler?.call(teachClassId, termId) ??
+        Future.value(const []);
+  }
+
+  @override
+  Future<VideoClassInfo> videoClassInfo(String resourceId) {
+    lastResourceId = resourceId;
+    final handler = videoClassInfoHandler;
+    if (handler == null) {
+      return Future.error(UnimplementedError('videoClassInfo not stubbed'));
+    }
+    return handler(resourceId);
+  }
+}

@@ -6,7 +6,14 @@ import 'package:dio/dio.dart';
 import 'package:dio/io.dart';
 import 'package:dio_cookie_manager/dio_cookie_manager.dart';
 import 'package:ilearn/constants/app_constants.dart';
+import 'package:ilearn/models/api_envelope.dart';
+import 'package:ilearn/models/class_list.dart';
+import 'package:ilearn/models/json_parsing.dart';
+import 'package:ilearn/models/live_record.dart';
+import 'package:ilearn/models/term.dart';
+import 'package:ilearn/models/video_class_info.dart';
 import 'package:ilearn/util/app_log.dart';
+import 'package:ilearn/util/sso_parsing.dart';
 
 class IlearnApi {
   static IlearnApi? _instance;
@@ -98,8 +105,8 @@ class IlearnApi {
     final jwcResp = await _requestWithRedirects(authDio, jwcRelayUrl);
     final jwcHtml = jwcResp.data ?? '';
     log.i('SSO: relay status=${jwcResp.statusCode} html=${jwcHtml.length}');
-    final username = _extractInputValue(jwcHtml, 'id', 'username');
-    final password = _extractInputValue(jwcHtml, 'id', 'password');
+    final username = extractInputValue(jwcHtml, 'id', 'username');
+    final password = extractInputValue(jwcHtml, 'id', 'password');
     if (username == null || password == null) {
       log.w('SSO: relay credentials not found');
       return false;
@@ -112,7 +119,7 @@ class IlearnApi {
         'service=${Uri.encodeComponent(AppConstants.ilearntecService)}'
         '&get-lt=true&callback=jsonpcallback&n=${ts0 + 1}&_=$ts0';
     final nonceResp = await _requestWithRedirects(authDio, nonceUrl);
-    final nonceJson = _parseJsonp(nonceResp.data ?? '');
+    final nonceJson = parseJsonp(nonceResp.data ?? '');
     final lt = nonceJson['lt'] as String? ?? '';
     final execution = nonceJson['execution'] as String? ?? '';
     if (lt.isEmpty || execution.isEmpty) return false;
@@ -130,7 +137,7 @@ class IlearnApi {
         '&execution=${Uri.encodeComponent(execution)}'
         '&type=pwd&callback=logincallback&n=${ts + 1}&_=$ts';
     final loginResp = await _requestWithRedirects(authDio, loginUrl);
-    final loginJson = _parseJsonp(loginResp.data ?? '');
+    final loginJson = parseJsonp(loginResp.data ?? '');
 
     if (loginJson['login'] == 'fails') return false;
 
@@ -215,39 +222,6 @@ class IlearnApi {
     return resp.data ?? '';
   }
 
-  /// 从 HTML 中找到形如 `<input id/name="attrValue" ... value="...">` 的输入框并返回其 value。
-  String? _extractInputValue(String html, String attrName, String attrValue) {
-    final tagReg = RegExp(r'<input\b[^>]*>', caseSensitive: false);
-    final attrReg = RegExp(
-      '\\b$attrName\\s*=\\s*["\']${RegExp.escape(attrValue)}["\']',
-      caseSensitive: false,
-    );
-    final valueReg = RegExp(
-      '\\bvalue\\s*=\\s*["\']([^"\']*)["\']',
-      caseSensitive: false,
-    );
-    for (final match in tagReg.allMatches(html)) {
-      final tag = match.group(0);
-      if (tag == null) continue;
-      if (!attrReg.hasMatch(tag)) continue;
-      final valueMatch = valueReg.firstMatch(tag);
-      if (valueMatch != null) return valueMatch.group(1);
-    }
-    return null;
-  }
-
-  /// 解析形如 `callback({...})` 的 JSONP 响应文本。
-  Map<String, dynamic> _parseJsonp(String text) {
-    final start = text.indexOf('(');
-    final end = text.lastIndexOf(')');
-    if (start < 0 || end < 0 || end <= start) {
-      throw FormatException('Invalid JSONP response: $text');
-    }
-    final body = text.substring(start + 1, end);
-    final decoded = jsonDecode(body);
-    return decoded is Map<String, dynamic> ? decoded : {};
-  }
-
   /// 获取课程列表
   ///
   /// [termYear] 学年，如 2025
@@ -299,12 +273,12 @@ class IlearnApi {
   ///   }
   /// }
   /// ```
-  Future<Map<String, dynamic>> classList(int termYear, int term) async {
+  Future<ClassListData> classList(int termYear, int term) async {
     var res = await _dio.get<Map<String, dynamic>>(
       '${AppConstants.httpsPrefix}${AppConstants.mainDomain}/studycenter/platform/classroom/myClassroom',
       queryParameters: {'termYear': termYear, 'term': term},
     );
-    return res.data!;
+    return ClassListData.fromJson(unwrapApiData(res.data ?? const {}));
   }
 
   /// 获取学期列表
@@ -330,12 +304,13 @@ class IlearnApi {
   ///   }
   /// }
   /// ```
-  Future<Map<String, dynamic>> termList() async {
+  Future<List<Term>> termList() async {
     var res = await _dio.post<Map<String, dynamic>>(
       '${AppConstants.httpsPrefix}${AppConstants.mainDomain}/studycenter/platform/common/termList',
       data: '',
     );
-    return res.data!;
+    final data = unwrapApiData(res.data ?? const {});
+    return parseList(data['dataList'], Term.fromJson);
   }
 
   /// 获取直播与录播列表
@@ -395,7 +370,7 @@ class IlearnApi {
   /// }
   /// ```
   /// 响应中的videoClassMap通常是两个元素，一个元素是教师机位，另一个元素是HDMI（教室视频和PPT视频）
-  Future<Map<String, dynamic>> liveAndRecordList(
+  Future<List<LiveRecord>> liveAndRecordList(
     String teachClassId,
     String termId,
   ) async {
@@ -414,7 +389,8 @@ class IlearnApi {
         'termId': termId,
       },
     );
-    return res.data!;
+    final data = unwrapApiData(res.data ?? const {});
+    return parseList(data['dataList'], LiveRecord.fromJson);
   }
 
   /// 获取录播课视频详情
@@ -465,7 +441,7 @@ class IlearnApi {
   ///   }
   /// }
   /// ```
-  Future<Map<String, dynamic>> videoClassInfo(String resourceId) async {
+  Future<VideoClassInfo> videoClassInfo(String resourceId) async {
     // 先在资源域建立会话（与参考实现一致），否则直接请求 videoClassInfo 会返回“获取录播课信息失败”。
     // 资源域需要经 CAS 认证，故用 _sessionGet 手动跟随重定向，保证每跳携带 cookie。
     final base = '${AppConstants.httpsPrefix}${AppConstants.resourceDomain}';
@@ -476,6 +452,11 @@ class IlearnApi {
       '$base/resource-center/videoclass/videoClassInfo?resourceId=$resourceId',
     );
     final decoded = jsonDecode(body);
-    return decoded is Map<String, dynamic> ? decoded : {};
+    if (decoded is! Map) {
+      throw const IlearnApiException('获取录播课信息失败');
+    }
+    return VideoClassInfo.fromJson(
+      unwrapApiData(Map<String, dynamic>.from(decoded)),
+    );
   }
 }
