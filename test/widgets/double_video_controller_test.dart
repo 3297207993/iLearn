@@ -10,11 +10,13 @@ class _FakePlatformPlayer extends PlatformPlayer {
   int playCount = 0;
   int pauseCount = 0;
   final List<Duration> seeks = [];
+  final List<double> rates = [];
 
   bool _playing = false;
   bool _buffering = false;
   Duration _position = Duration.zero;
   Duration _duration = Duration.zero;
+  double _rate = 1.0;
 
   @override
   Future<void> open(Playable playable, {bool play = true}) async {
@@ -53,6 +55,14 @@ class _FakePlatformPlayer extends PlatformPlayer {
   @override
   Future<void> setAudioTrack(AudioTrack track) async {}
 
+  @override
+  Future<void> setRate(double rate) async {
+    rates.add(rate);
+    _rate = rate;
+    _sync();
+    rateController.add(rate);
+  }
+
   /// 模拟进入/结束缓冲：mpv 会通过 paused-for-cache 自行暂停，但 pause 属性不变。
   void setBuffering(bool value) {
     _buffering = value;
@@ -72,6 +82,7 @@ class _FakePlatformPlayer extends PlatformPlayer {
       buffering: _buffering,
       position: _position,
       duration: _duration,
+      rate: _rate,
     );
   }
 }
@@ -170,5 +181,26 @@ void main() {
     controller.togglePlayPause();
     await pumpEventQueue();
     expect(controller.state.value.isPlaying, isTrue);
+  });
+
+  test('设置倍速会同时应用到两路播放器并反映到状态', () async {
+    await controller.initialize();
+
+    controller.setRate(1.5);
+    await pumpEventQueue();
+
+    expect(fake1.rates, [1.5]);
+    expect(fake2.rates, [1.5]);
+    expect(controller.state.value.rate, 1.5);
+
+    // 倍速不会因为 seek 等普通状态更新而丢失。
+    controller.seekTo(const Duration(seconds: 5));
+    expect(controller.state.value.rate, 1.5);
+
+    // 非法倍速被忽略，不会传给播放器。
+    controller.setRate(0);
+    expect(controller.state.value.rate, 1.5);
+    expect(fake1.rates, [1.5]);
+    expect(fake2.rates, [1.5]);
   });
 }

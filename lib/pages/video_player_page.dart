@@ -43,6 +43,9 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
   /// 用于检测 isPlaying 的跳变（起播/暂停），避免每帧重排定时器。
   bool _wasPlaying = false;
 
+  /// 可选的播放倍速。
+  static const List<double> _speeds = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
+
   @override
   void initState() {
     super.initState();
@@ -148,6 +151,13 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
   void _toggleControls() {
     setState(() => _showControls = !_showControls);
     if (_showControls) _resetControlsTimer();
+  }
+
+  /// 倍速文本：0.5x、0.75x、1.0x、1.25x、1.5x、2.0x。
+  String _formatRate(double rate) {
+    var text = rate.toStringAsFixed(2).replaceFirst(RegExp(r'0+$'), '');
+    if (text.endsWith('.')) text += '0';
+    return '${text}x';
   }
 
   String _formatDuration(Duration d) {
@@ -381,6 +391,61 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
     );
   }
 
+  /// 倍速入口：按钮显示当前倍速，点开后从常用倍速中选择。
+  Widget _buildRateButton(
+    DoubleVideoController controller,
+    DoubleVideoState state,
+  ) {
+    return PopupMenuButton<double>(
+      tooltip: '播放速度',
+      initialValue: state.rate,
+      color: const Color(0xF0252525),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+      // 菜单展开期间不自动隐藏控制栏，否则按钮会连同菜单锚点一起消失。
+      onOpened: () => _controlsTimer?.cancel(),
+      onCanceled: _resetControlsTimer,
+      onSelected: (value) {
+        controller.setRate(value);
+        _resetControlsTimer();
+      },
+      itemBuilder: (context) => _speeds
+          .map(
+            (rate) => PopupMenuItem<double>(
+              value: rate,
+              height: 44,
+              child: Row(
+                children: [
+                  Text(
+                    _formatRate(rate),
+                    style: const TextStyle(color: Colors.white, fontSize: 14),
+                  ),
+                  const Spacer(),
+                  if (state.rate == rate)
+                    const Icon(Icons.check, size: 16, color: Colors.white),
+                ],
+              ),
+            ),
+          )
+          .toList(),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+        decoration: BoxDecoration(
+          color: Colors.black26,
+          borderRadius: BorderRadius.circular(6),
+          border: Border.all(color: Colors.white38),
+        ),
+        child: Text(
+          _formatRate(state.rate),
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildBottomControls(
     DoubleVideoController controller,
     DoubleVideoState state,
@@ -519,9 +584,16 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
                 Expanded(
                   child: Align(
                     alignment: Alignment.centerRight,
-                    child: _videoList.length > 1
-                        ? _buildViewModeButton()
-                        : const SizedBox.shrink(),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        _buildRateButton(controller, state),
+                        if (_videoList.length > 1) ...[
+                          const SizedBox(width: 8),
+                          _buildViewModeButton(),
+                        ],
+                      ],
+                    ),
                   ),
                 ),
               ],

@@ -11,6 +11,7 @@ void main() {
       expect(state.buffering, isFalse);
       expect(state.position, Duration.zero);
       expect(state.duration, Duration.zero);
+      expect(state.rate, 1.0);
     });
 
     test('copyWith 只覆盖指定字段', () {
@@ -18,6 +19,7 @@ void main() {
         isPlaying: true,
         position: Duration(seconds: 10),
         duration: Duration(minutes: 5),
+        rate: 1.5,
       );
 
       final updated = original.copyWith(
@@ -30,6 +32,7 @@ void main() {
       expect(updated.duration, const Duration(minutes: 5));
       expect(updated.buffering, isTrue);
       expect(updated.isSeeking, isFalse);
+      expect(updated.rate, 1.5);
     });
 
     test('copyWith 不传参数时保持不变', () {

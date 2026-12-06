@@ -14,12 +14,16 @@ class DoubleVideoState {
   final Duration position;
   final Duration duration;
 
+  /// 当前播放倍速，1.0 为原速。
+  final double rate;
+
   const DoubleVideoState({
     this.isPlaying = false,
     this.isSeeking = false,
     this.buffering = false,
     this.position = Duration.zero,
     this.duration = Duration.zero,
+    this.rate = 1.0,
   });
 
   DoubleVideoState copyWith({
@@ -28,6 +32,7 @@ class DoubleVideoState {
     bool? buffering,
     Duration? position,
     Duration? duration,
+    double? rate,
   }) {
     return DoubleVideoState(
       isPlaying: isPlaying ?? this.isPlaying,
@@ -35,6 +40,7 @@ class DoubleVideoState {
       buffering: buffering ?? this.buffering,
       position: position ?? this.position,
       duration: duration ?? this.duration,
+      rate: rate ?? this.rate,
     );
   }
 }
@@ -91,6 +97,10 @@ class DoubleVideoController {
 
   bool _wantPlay = false;
 
+  /// 期望的播放倍速。PlayerState.rate 要等 setRate 异步生效后才更新，
+  /// 这里保存意图值，保证 UI 点击后立即反映。
+  double _rate = 1.0;
+
   Timer? _syncTimer;
   final List<StreamSubscription<dynamic>> _subs = [];
 
@@ -132,6 +142,7 @@ class DoubleVideoController {
       position: p1.position,
       duration: p1.duration,
       buffering: p1.buffering || _player2.state.buffering,
+      rate: _rate,
     );
   }
 
@@ -223,6 +234,15 @@ class DoubleVideoController {
     final clamped = (state.value.position.inMilliseconds + offset.inMilliseconds)
         .clamp(0, total);
     seekTo(Duration(milliseconds: clamped));
+  }
+
+  /// 设置播放倍速（两路同步）。非法倍速直接忽略，避免 0 或负数传给播放器。
+  void setRate(double rate) {
+    if (rate <= 0 || rate == _rate) return;
+    _rate = rate;
+    _player1.setRate(rate);
+    _player2.setRate(rate);
+    _publishState();
   }
 
   void dispose() {
