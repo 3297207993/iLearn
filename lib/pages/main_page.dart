@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:ilearn/models/class_list.dart';
+import 'package:ilearn/models/term.dart';
 import 'package:ilearn/util/ilearn_api.dart';
 import '../constants/app_constants.dart';
 import 'video_list_page.dart';
@@ -12,10 +14,10 @@ class MainPage extends StatefulWidget {
 
 class _MainPageState extends State<MainPage> {
   IlearnApi get _api => IlearnApi.instance;
-  List<Map<String, dynamic>> _terms = [];
+  List<Term> _terms = [];
   String? _selectedTermId;
-  Map<String, dynamic>? _selectedTerm;
-  List<Map<String, dynamic>> _courses = [];
+  Term? _selectedTerm;
+  List<Course> _courses = [];
   bool _isLoadingTerms = true;
   bool _isLoadingCourses = false;
   String? _error;
@@ -28,17 +30,18 @@ class _MainPageState extends State<MainPage> {
 
   Future<void> _loadTerms() async {
     try {
-      final result = await _api.termList();
-      final dataList = result['data']['dataList'] as List;
-      final terms = dataList.cast<Map<String, dynamic>>();
+      final terms = await _api.termList();
+      if (terms.isEmpty) {
+        throw StateError('学期列表为空');
+      }
       final defaultTerm = terms.firstWhere(
-        (t) => t['selected'] == '1',
+        (t) => t.selected,
         orElse: () => terms.first,
       );
       setState(() {
         _terms = terms;
         _selectedTerm = defaultTerm;
-        _selectedTermId = defaultTerm['id'];
+        _selectedTermId = defaultTerm.id;
         _isLoadingTerms = false;
       });
       await _loadCourses();
@@ -51,18 +54,16 @@ class _MainPageState extends State<MainPage> {
   }
 
   Future<void> _loadCourses() async {
-    if (_selectedTerm == null) return;
+    final selectedTerm = _selectedTerm;
+    if (selectedTerm == null) return;
     setState(() {
       _isLoadingCourses = true;
       _error = null;
     });
     try {
-      final termYear = int.parse(_selectedTerm!['year'].toString());
-      final term = int.parse(_selectedTerm!['num'].toString());
-      final result = await _api.classList(termYear, term);
-      final dataList = result['data']['dataList'] as List;
+      final result = await _api.classList(selectedTerm.year, selectedTerm.num);
       setState(() {
-        _courses = dataList.cast<Map<String, dynamic>>();
+        _courses = result.dataList;
         _isLoadingCourses = false;
       });
     } catch (e) {
@@ -103,15 +104,15 @@ class _MainPageState extends State<MainPage> {
               isExpanded: true,
               items: _terms.map((term) {
                 return DropdownMenuItem<String>(
-                  value: term['id'] as String,
-                  child: Text('${term['year']} ${term['name']}'),
+                  value: term.id,
+                  child: Text('${term.year} ${term.name}'),
                 );
               }).toList(),
               onChanged: (id) {
                 if (id != null && id != _selectedTermId) {
                   setState(() {
                     _selectedTermId = id;
-                    _selectedTerm = _terms.firstWhere((t) => t['id'] == id);
+                    _selectedTerm = _terms.firstWhere((t) => t.id == id);
                   });
                   _loadCourses();
                 }
@@ -155,8 +156,8 @@ class _MainPageState extends State<MainPage> {
     );
   }
 
-  Widget _buildCourseCard(Map<String, dynamic> course) {
-    final statusName = course['statusName'] ?? '';
+  Widget _buildCourseCard(Course course) {
+    final statusName = course.statusName;
     final statusColor = statusName == '进行中'
         ? Colors.green
         : statusName == '已结束'
@@ -171,7 +172,7 @@ class _MainPageState extends State<MainPage> {
         children: [
           Expanded(
             child: Image.network(
-              course['cover']?.toString().trim() ?? '',
+              course.cover.trim(),
               fit: BoxFit.cover,
               width: double.infinity,
               errorBuilder: (_, _, _) => Container(
@@ -186,7 +187,7 @@ class _MainPageState extends State<MainPage> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  course['courseName'] ?? '',
+                  course.courseName,
                   style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
@@ -198,7 +199,7 @@ class _MainPageState extends State<MainPage> {
                     const SizedBox(width: 4),
                     Expanded(
                       child: Text(
-                        course['teacherName'] ?? '',
+                        course.teacherName,
                         style: TextStyle(fontSize: 12, color: Colors.grey[600]),
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -211,7 +212,7 @@ class _MainPageState extends State<MainPage> {
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
                       decoration: BoxDecoration(
-                        color: statusColor.withOpacity(0.1),
+                        color: statusColor.withValues(alpha: 0.1),
                         borderRadius: BorderRadius.circular(4),
                         border: Border.all(color: statusColor, width: 0.5),
                       ),
@@ -219,7 +220,7 @@ class _MainPageState extends State<MainPage> {
                     ),
                     const SizedBox(width: 4),
                     Text(
-                      course['typeName'] ?? '',
+                      course.typeName,
                       style: TextStyle(fontSize: 11, color: Colors.grey[500]),
                     ),
                   ],
@@ -233,17 +234,14 @@ class _MainPageState extends State<MainPage> {
     );
   }
 
-  void _navigateToVideoList(Map<String, dynamic> course) {
-    final teachClassId = course['id']?.toString() ?? '';
-    final termId = course['termId']?.toString() ?? '';
-    final courseName = course['courseName'] ?? '';
+  void _navigateToVideoList(Course course) {
     Navigator.push(
       context,
       MaterialPageRoute(
         builder: (_) => VideoListPage(
-          teachClassId: teachClassId,
-          termId: termId,
-          courseName: courseName,
+          teachClassId: course.id,
+          termId: course.termId,
+          courseName: course.courseName,
         ),
       ),
     );

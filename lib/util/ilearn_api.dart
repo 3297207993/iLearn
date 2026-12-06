@@ -6,6 +6,11 @@ import 'package:dio/dio.dart';
 import 'package:dio/io.dart';
 import 'package:dio_cookie_manager/dio_cookie_manager.dart';
 import 'package:ilearn/constants/app_constants.dart';
+import 'package:ilearn/models/class_list.dart';
+import 'package:ilearn/models/json_parsing.dart';
+import 'package:ilearn/models/live_record.dart';
+import 'package:ilearn/models/term.dart';
+import 'package:ilearn/models/video_class_info.dart';
 import 'package:ilearn/util/app_log.dart';
 
 class IlearnApi {
@@ -299,12 +304,12 @@ class IlearnApi {
   ///   }
   /// }
   /// ```
-  Future<Map<String, dynamic>> classList(int termYear, int term) async {
+  Future<ClassListData> classList(int termYear, int term) async {
     var res = await _dio.get<Map<String, dynamic>>(
       '${AppConstants.httpsPrefix}${AppConstants.mainDomain}/studycenter/platform/classroom/myClassroom',
       queryParameters: {'termYear': termYear, 'term': term},
     );
-    return res.data!;
+    return ClassListData.fromJson(_unwrap(res.data ?? const {}));
   }
 
   /// 获取学期列表
@@ -330,12 +335,13 @@ class IlearnApi {
   ///   }
   /// }
   /// ```
-  Future<Map<String, dynamic>> termList() async {
+  Future<List<Term>> termList() async {
     var res = await _dio.post<Map<String, dynamic>>(
       '${AppConstants.httpsPrefix}${AppConstants.mainDomain}/studycenter/platform/common/termList',
       data: '',
     );
-    return res.data!;
+    final data = _unwrap(res.data ?? const {});
+    return parseList(data['dataList'], Term.fromJson);
   }
 
   /// 获取直播与录播列表
@@ -395,7 +401,7 @@ class IlearnApi {
   /// }
   /// ```
   /// 响应中的videoClassMap通常是两个元素，一个元素是教师机位，另一个元素是HDMI（教室视频和PPT视频）
-  Future<Map<String, dynamic>> liveAndRecordList(
+  Future<List<LiveRecord>> liveAndRecordList(
     String teachClassId,
     String termId,
   ) async {
@@ -414,7 +420,8 @@ class IlearnApi {
         'termId': termId,
       },
     );
-    return res.data!;
+    final data = _unwrap(res.data ?? const {});
+    return parseList(data['dataList'], LiveRecord.fromJson);
   }
 
   /// 获取录播课视频详情
@@ -465,7 +472,7 @@ class IlearnApi {
   ///   }
   /// }
   /// ```
-  Future<Map<String, dynamic>> videoClassInfo(String resourceId) async {
+  Future<VideoClassInfo> videoClassInfo(String resourceId) async {
     // 先在资源域建立会话（与参考实现一致），否则直接请求 videoClassInfo 会返回“获取录播课信息失败”。
     // 资源域需要经 CAS 认证，故用 _sessionGet 手动跟随重定向，保证每跳携带 cookie。
     final base = '${AppConstants.httpsPrefix}${AppConstants.resourceDomain}';
@@ -476,6 +483,50 @@ class IlearnApi {
       '$base/resource-center/videoclass/videoClassInfo?resourceId=$resourceId',
     );
     final decoded = jsonDecode(body);
-    return decoded is Map<String, dynamic> ? decoded : {};
+    if (decoded is! Map) {
+      throw const IlearnApiException('获取录播课信息失败');
+    }
+    return VideoClassInfo.fromJson(
+      _unwrap(Map<String, dynamic>.from(decoded)),
+    );
   }
+}
+
+/// 校验接口信封并取出 `data`；业务失败时抛出 [IlearnApiException]。
+Map<String, dynamic> _unwrap(Map<String, dynamic> body) {
+  final code = asString(body['code']);
+  final status = asString(body['status']);
+  final hasSuccess = body.containsKey('success');
+  final success = asBool(body['success']);
+  final ok = code == '1000' ||
+      (status == '1' && (!hasSuccess || success));
+  final message = asString(body['message']);
+  if (!ok) {
+    throw IlearnApiException(
+      message.isEmpty ? '请求失败' : message,
+      code: code.isEmpty ? null : code,
+    );
+  }
+  final data = body['data'];
+  if (data is! Map) {
+    throw IlearnApiException(
+      message.isEmpty ? '响应缺少 data 字段' : message,
+      code: code.isEmpty ? null : code,
+    );
+  }
+  return Map<String, dynamic>.from(data);
+}
+
+/// 接口业务错误（HTTP 200 但 `code/status` 表示失败）。
+class IlearnApiException implements Exception {
+  /// 服务端返回的错误信息
+  final String message;
+
+  /// 服务端错误码（若有）
+  final String? code;
+
+  const IlearnApiException(this.message, {this.code});
+
+  @override
+  String toString() => message;
 }

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:ilearn/models/live_record.dart';
 import 'package:ilearn/util/ilearn_api.dart';
 import 'video_player_page.dart';
 
@@ -21,7 +22,7 @@ class VideoListPage extends StatefulWidget {
 class _VideoListPageState extends State<VideoListPage>
     with WidgetsBindingObserver {
   IlearnApi get _api => IlearnApi.instance;
-  List<Map<String, dynamic>> _videos = [];
+  List<LiveRecord> _videos = [];
   bool _isLoading = true;
   String? _error;
 
@@ -51,13 +52,12 @@ class _VideoListPageState extends State<VideoListPage>
       _error = null;
     });
     try {
-      final result = await _api.liveAndRecordList(
+      final videos = await _api.liveAndRecordList(
         widget.teachClassId,
         widget.termId,
       );
-      final dataList = result['data']['dataList'] as List;
       setState(() {
-        _videos = dataList.cast<Map<String, dynamic>>();
+        _videos = videos;
         _isLoading = false;
       });
     } catch (e) {
@@ -68,22 +68,19 @@ class _VideoListPageState extends State<VideoListPage>
     }
   }
 
-  String _formatDuration(dynamic seconds) {
-    final value = int.tryParse(seconds?.toString() ?? '');
-    if (value == null || value <= 0) return '--:--';
-    final h = value ~/ 3600;
-    final m = (value % 3600) ~/ 60;
-    final s = value % 60;
+  String _formatDuration(int seconds) {
+    if (seconds <= 0) return '--:--';
+    final h = seconds ~/ 3600;
+    final m = (seconds % 3600) ~/ 60;
+    final s = seconds % 60;
     if (h > 0) {
       return '${h.toString().padLeft(2, '0')}:${m.toString().padLeft(2, '0')}:${s.toString().padLeft(2, '0')}';
     }
     return '${m.toString().padLeft(2, '0')}:${s.toString().padLeft(2, '0')}';
   }
 
-  String _getWeekDayName(dynamic day) {
-    final value = int.tryParse(day?.toString() ?? '');
-    if (value == null) return '';
-    switch (value) {
+  String _getWeekDayName(int day) {
+    switch (day) {
       case 1:
         return '周一';
       case 2:
@@ -140,20 +137,12 @@ class _VideoListPageState extends State<VideoListPage>
     );
   }
 
-  Widget _buildVideoCard(Map<String, dynamic> video) {
-    final liveRecordName = video['liveRecordName'] ?? '';
-    final currentDate = video['currentDate'] ?? '';
-    final weekDay = _getWeekDayName(video['currentDay']);
-    final timeRange = video['timeRange'] ?? '';
-    final section = video['section']?.toString() ?? '';
-    final roomName = video['roomName'] ?? '';
-    final buildingName = video['buildingName'] ?? '';
-    final videoTimes = video['videoTimes'];
-    final liveStatus = video['liveStatus']?.toString();
-    final videoClassMap = video['videoClassMap'] as List?;
+  Widget _buildVideoCard(LiveRecord video) {
+    final weekDay = _getWeekDayName(video.currentDay);
+    final durationText = _formatDuration(video.videoTimes);
 
-    final isLive = liveStatus == '2';
-    final isFinished = liveStatus == '3';
+    final isLive = video.isLive;
+    final isFinished = video.isFinished;
 
     Color statusColor;
     String statusText;
@@ -180,7 +169,7 @@ class _VideoListPageState extends State<VideoListPage>
               children: [
                 Expanded(
                   child: Text(
-                    liveRecordName,
+                    video.liveRecordName,
                     style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
@@ -206,9 +195,11 @@ class _VideoListPageState extends State<VideoListPage>
               spacing: 12,
               runSpacing: 4,
               children: [
-                _buildInfoChip(Icons.calendar_today, '$currentDate $weekDay'),
-                if (timeRange.isNotEmpty) _buildInfoChip(Icons.access_time, timeRange),
-                if (section.isNotEmpty) _buildInfoChip(Icons.format_list_numbered, '第$section节'),
+                _buildInfoChip(Icons.calendar_today, '${video.currentDate} $weekDay'),
+                if (video.timeRange.isNotEmpty)
+                  _buildInfoChip(Icons.access_time, video.timeRange),
+                if (video.section.isNotEmpty)
+                  _buildInfoChip(Icons.format_list_numbered, '第${video.section}节'),
               ],
             ),
             const SizedBox(height: 4),
@@ -216,20 +207,23 @@ class _VideoListPageState extends State<VideoListPage>
               spacing: 12,
               runSpacing: 4,
               children: [
-                if (roomName.isNotEmpty || buildingName.isNotEmpty)
-                  _buildInfoChip(Icons.room, '$buildingName $roomName'.trim()),
-                if (_formatDuration(videoTimes) != '--:--')
-                  _buildInfoChip(Icons.timer, _formatDuration(videoTimes)),
+                if (video.roomName.isNotEmpty || video.buildingName.isNotEmpty)
+                  _buildInfoChip(
+                    Icons.room,
+                    '${video.buildingName} ${video.roomName}'.trim(),
+                  ),
+                if (durationText != '--:--')
+                  _buildInfoChip(Icons.timer, durationText),
               ],
             ),
-            if (videoClassMap != null && videoClassMap.isNotEmpty) ...[
+            if (video.videoClassMap.isNotEmpty) ...[
               const SizedBox(height: 6),
               Wrap(
                 spacing: 6,
-                children: videoClassMap.cast<Map<String, dynamic>>().map((vc) {
+                children: video.videoClassMap.map((vc) {
                   return Chip(
                     label: Text(
-                      vc['videoName'] ?? '',
+                      vc.videoName,
                       style: const TextStyle(fontSize: 11),
                     ),
                     visualDensity: VisualDensity.compact,
@@ -268,9 +262,9 @@ class _VideoListPageState extends State<VideoListPage>
     );
   }
 
-  void _onWatchVideo(Map<String, dynamic> video) {
-    final resourceId = video['resourceId']?.toString() ?? '';
-    final liveRecordName = video['liveRecordName']?.toString() ?? '';
+  void _onWatchVideo(LiveRecord video) {
+    final resourceId = video.resourceId;
+    final liveRecordName = video.liveRecordName;
     if (resourceId.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('无法获取资源信息')),

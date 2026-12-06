@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:ilearn/models/video_class_info.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 
@@ -48,7 +49,7 @@ class DoubleVideoController {
     state = ValueNotifier(_readState());
   }
 
-  final List<Map<String, dynamic>> videoList;
+  final List<VideoItem> videoList;
   late final Player _player1;
   late final Player _player2;
   late final VideoController controller1;
@@ -61,19 +62,16 @@ class DoubleVideoController {
   Timer? _syncTimer;
   final List<StreamSubscription<dynamic>> _subs = [];
 
-  String _cleanUrl(String? url) {
-    if (url == null) return '';
-    return url.trim().replaceAll('`', '');
-  }
+  String _cleanUrl(String url) => url.trim().replaceAll('`', '');
 
   /// 打开两个视频并建立监听。在 widget 挂载后调用（一般 initState）。
   Future<void> initialize() async {
     if (videoList.isNotEmpty) {
-      await _player1.open(Media(_cleanUrl(videoList[0]['videoPath'])),
+      await _player1.open(Media(_cleanUrl(videoList[0].videoPath)),
           play: false);
     }
     if (videoList.length > 1) {
-      await _player2.open(Media(_cleanUrl(videoList[1]['videoPath'])),
+      await _player2.open(Media(_cleanUrl(videoList[1].videoPath)),
           play: false);
     }
 
