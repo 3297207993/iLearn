@@ -1,6 +1,7 @@
 import 'package:ilearn/models/class_list.dart';
 import 'package:ilearn/models/live_record.dart';
 import 'package:ilearn/models/term.dart';
+import 'package:ilearn/models/timetable.dart';
 import 'package:ilearn/models/video_class_info.dart';
 
 /// 构造测试用 [Term]，未指定的字段使用固定默认值。
@@ -180,6 +181,186 @@ VideoItem buildVideoItem({
     videoName: videoName,
     videoPath: videoPath,
     videoSize: videoSize,
+  );
+}
+
+/// 构造测试用 [SectionTime]。
+SectionTime buildSectionTime({
+  String section = '1',
+  String id = 'section-1',
+  String timeRange = '08:00-08:45',
+}) {
+  return SectionTime(section: section, id: id, timeRange: timeRange);
+}
+
+/// 构造测试用 [CourseSchedule]，未指定的字段使用固定默认值。
+CourseSchedule buildCourseSchedule({
+  String liveRecordName = '数据结构 第3次课',
+  String resourceId = 'resource-1',
+  int week = 3,
+  String campusName = '前卫南区',
+  int weekTime = 3,
+  String currentDate = '2025-09-15',
+  bool isAllowDownload = false,
+  String section = '1,2',
+  String classNames = '数据结构-01班',
+  String roomId = 'room-1',
+  String livePath = '',
+  String termId = 'term-1',
+  String schoolId = 'school-1',
+  String scheduleTimeStart = '2025-09-15 08:00:00',
+  int startTime = 0,
+  int currentWeek = 3,
+  String id = 'schedule-1',
+  bool isNowPlay = false,
+  bool isAction = false,
+  String courseId = 'course-1',
+  String scheduleTimeEnd = '2025-09-15 09:40:00',
+  int liveStatus = 3,
+  String roomType = '',
+  String timeRange = '08:00-09:40',
+  int openStatus = 1,
+  String teacherName = '张三',
+  String classIds = 'class-1',
+  String campusCode = '',
+  bool isViewSch = true,
+  String roomName = 'A101',
+  String audioPath = '',
+  String optStatus = '',
+  String videoPath = '',
+  String buildingName = '王湘浩楼',
+  String courseName = '数据结构',
+  String teacherId = 'teacher-1',
+  bool isOpen = true,
+  int currentDay = 1,
+  String createTime = '',
+  int resourceCount = 1,
+  String schImgUrl = '',
+  String timeScope = 'am',
+  int videoTimes = 3600,
+  int endTime = 0,
+  String classType = '',
+}) {
+  return CourseSchedule(
+    liveRecordName: liveRecordName,
+    resourceId: resourceId,
+    week: week,
+    campusName: campusName,
+    weekTime: weekTime,
+    currentDate: currentDate,
+    isAllowDownload: isAllowDownload,
+    section: section,
+    classNames: classNames,
+    roomId: roomId,
+    livePath: livePath,
+    termId: termId,
+    schoolId: schoolId,
+    scheduleTimeStart: scheduleTimeStart,
+    startTime: startTime,
+    currentWeek: currentWeek,
+    id: id,
+    isNowPlay: isNowPlay,
+    isAction: isAction,
+    courseId: courseId,
+    scheduleTimeEnd: scheduleTimeEnd,
+    liveStatus: liveStatus,
+    roomType: roomType,
+    timeRange: timeRange,
+    openStatus: openStatus,
+    teacherName: teacherName,
+    classIds: classIds,
+    campusCode: campusCode,
+    isViewSch: isViewSch,
+    roomName: roomName,
+    audioPath: audioPath,
+    optStatus: optStatus,
+    videoPath: videoPath,
+    buildingName: buildingName,
+    courseName: courseName,
+    teacherId: teacherId,
+    isOpen: isOpen,
+    currentDay: currentDay,
+    createTime: createTime,
+    resourceCount: resourceCount,
+    schImgUrl: schImgUrl,
+    timeScope: timeScope,
+    videoTimes: videoTimes,
+    endTime: endTime,
+    classType: classType,
+  );
+}
+
+/// 构造测试用 [TimetableDay]。
+TimetableDay buildTimetableDay({
+  int currentDay = 1,
+  String currentDate = '2025-09-15',
+  List<CourseSchedule> courseScheduleList = const [],
+}) {
+  return TimetableDay(
+    currentDay: currentDay,
+    currentDate: currentDate,
+    courseScheduleList: courseScheduleList,
+  );
+}
+
+const List<String> _defaultSectionTimes = [
+  '08:00-08:45',
+  '08:55-09:40',
+  '10:00-10:45',
+  '10:55-11:40',
+  '13:30-14:15',
+  '14:25-15:10',
+  '15:30-16:15',
+  '16:25-17:10',
+  '18:00-18:45',
+  '18:55-19:40',
+  '19:50-20:35',
+  '20:45-21:30',
+];
+
+/// 构造测试用 [TimetableData]，默认返回第 3 周、12 节次、无课程的一周。
+TimetableData buildTimetableData({
+  String startDate = '2025-09-01',
+  String endDate = '2026-01-11',
+  int weekNum = 18,
+  int sectionNum = 12,
+  int currentWeek = 3,
+  String currentDate = '2025-09-15',
+  int currentDay = 1,
+  List<SectionTime>? sectionList,
+  List<TimetableDay>? timetableWeek,
+}) {
+  final sections =
+      sectionList ??
+      List<SectionTime>.generate(
+        sectionNum <= 0 ? 12 : sectionNum,
+        (index) => buildSectionTime(
+          section: '${index + 1}',
+          id: 'section-${index + 1}',
+          timeRange: index < _defaultSectionTimes.length
+              ? _defaultSectionTimes[index]
+              : '',
+        ),
+      );
+  final week =
+      timetableWeek ??
+      List<TimetableDay>.generate(
+        7,
+        (index) => buildTimetableDay(
+          currentDay: index + 1,
+          currentDate: '2025-09-${(15 + index).toString().padLeft(2, '0')}',
+        ),
+      );
+  return TimetableData(
+    startDate: startDate,
+    endDate: endDate,
+    weekNum: weekNum,
+    sectionNum: sectionNum,
+    currentWeek: currentWeek,
+    currentDate: currentDate,
+    currentDay: currentDay,
+    sectionList: sections,
+    timetableWeek: week,
   );
 }
 

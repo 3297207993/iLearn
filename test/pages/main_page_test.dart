@@ -10,6 +10,55 @@ import '../helpers/test_data.dart';
 void main() {
   Widget wrap(Widget child) => MaterialApp(home: child);
 
+  /// 底部导航默认停在「课表」，需要先切换到「课程回放」。
+  Future<void> openCourseReplay(WidgetTester tester) async {
+    await tester.tap(find.text('课程回放'));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('底部导航默认展示课表并可切换到课程回放', (tester) async {
+    final fake = FakeIlearnApi(
+      termListHandler: () async => [buildTerm(id: 'term-1', selected: true)],
+      classListHandler: (year, term) async => ClassListData(
+        pageConfig: const PageConfig(),
+        dataList: [buildCourse(courseName: '数据结构')],
+      ),
+      timetableWeekHandler: (_) async => buildTimetableData(
+        currentWeek: 3,
+        timetableWeek: [
+          buildTimetableDay(
+            currentDay: 1,
+            currentDate: '2025-09-15',
+            courseScheduleList: [
+              buildCourseSchedule(courseName: '高等数学', section: '1,2'),
+            ],
+          ),
+        ],
+      ),
+    );
+    IlearnApi.instance = fake;
+
+    await tester.pumpWidget(wrap(const MainPage()));
+    await tester.pumpAndSettle();
+
+    expect(find.text('学在吉大'), findsOneWidget);
+    expect(find.text('课表'), findsOneWidget);
+    expect(find.text('课程回放'), findsOneWidget);
+    expect(find.text('第3周'), findsOneWidget);
+    expect(find.text('高等数学'), findsOneWidget);
+    // 未选中的 Tab 处于 offstage，不应被找到。
+    expect(find.text('数据结构'), findsNothing);
+
+    await openCourseReplay(tester);
+    expect(find.text('数据结构'), findsOneWidget);
+    expect(find.text('第3周'), findsNothing);
+
+    await tester.tap(find.text('课表'));
+    await tester.pumpAndSettle();
+    expect(find.text('高等数学'), findsOneWidget);
+    expect(find.text('数据结构'), findsNothing);
+  });
+
   testWidgets('加载并展示默认选中学期的课程', (tester) async {
     final fake = FakeIlearnApi(
       termListHandler: () async => [
@@ -38,6 +87,7 @@ void main() {
 
     await tester.pumpWidget(wrap(const MainPage()));
     await tester.pumpAndSettle();
+    await openCourseReplay(tester);
 
     expect(find.text('学在吉大'), findsOneWidget);
     expect(find.text('2025 第二学期'), findsOneWidget);
@@ -66,9 +116,7 @@ void main() {
         calls.add('$year-$term');
         return ClassListData(
           pageConfig: const PageConfig(),
-          dataList: [
-            buildCourse(courseName: term == 2 ? '秋季课程' : '春季课程'),
-          ],
+          dataList: [buildCourse(courseName: term == 2 ? '秋季课程' : '春季课程')],
         );
       },
     );
@@ -76,6 +124,7 @@ void main() {
 
     await tester.pumpWidget(wrap(const MainPage()));
     await tester.pumpAndSettle();
+    await openCourseReplay(tester);
     expect(find.text('秋季课程'), findsOneWidget);
 
     await tester.tap(find.byType(DropdownButton<String>));
@@ -96,6 +145,7 @@ void main() {
 
     await tester.pumpWidget(wrap(const MainPage()));
     await tester.pumpAndSettle();
+    await openCourseReplay(tester);
 
     expect(find.text('加载学期列表失败'), findsOneWidget);
   });
@@ -106,6 +156,7 @@ void main() {
 
     await tester.pumpWidget(wrap(const MainPage()));
     await tester.pumpAndSettle();
+    await openCourseReplay(tester);
 
     expect(find.text('加载学期列表失败'), findsOneWidget);
   });
@@ -113,9 +164,7 @@ void main() {
   testWidgets('课程加载失败时显示错误并可重试', (tester) async {
     var shouldFail = true;
     final fake = FakeIlearnApi(
-      termListHandler: () async => [
-        buildTerm(id: 'term-1', selected: true),
-      ],
+      termListHandler: () async => [buildTerm(id: 'term-1', selected: true)],
       classListHandler: (year, term) async {
         if (shouldFail) throw Exception('boom');
         return ClassListData(
@@ -128,6 +177,7 @@ void main() {
 
     await tester.pumpWidget(wrap(const MainPage()));
     await tester.pumpAndSettle();
+    await openCourseReplay(tester);
     expect(find.text('加载课程列表失败'), findsOneWidget);
 
     shouldFail = false;
@@ -140,18 +190,15 @@ void main() {
 
   testWidgets('课程列表为空时显示提示', (tester) async {
     final fake = FakeIlearnApi(
-      termListHandler: () async => [
-        buildTerm(id: 'term-1', selected: true),
-      ],
-      classListHandler: (year, term) async => const ClassListData(
-        pageConfig: PageConfig(),
-        dataList: [],
-      ),
+      termListHandler: () async => [buildTerm(id: 'term-1', selected: true)],
+      classListHandler: (year, term) async =>
+          const ClassListData(pageConfig: PageConfig(), dataList: []),
     );
     IlearnApi.instance = fake;
 
     await tester.pumpWidget(wrap(const MainPage()));
     await tester.pumpAndSettle();
+    await openCourseReplay(tester);
 
     expect(find.text('该学期暂无课程'), findsOneWidget);
   });

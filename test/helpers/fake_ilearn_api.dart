@@ -1,6 +1,7 @@
 import 'package:ilearn/models/class_list.dart';
 import 'package:ilearn/models/live_record.dart';
 import 'package:ilearn/models/term.dart';
+import 'package:ilearn/models/timetable.dart';
 import 'package:ilearn/models/video_class_info.dart';
 import 'package:ilearn/models/video_point_info.dart';
 import 'package:ilearn/util/ilearn_api.dart';
@@ -13,6 +14,7 @@ class FakeIlearnApi extends IlearnApi {
   FakeIlearnApi({
     this.termListHandler,
     this.classListHandler,
+    this.timetableWeekHandler,
     this.liveAndRecordListHandler,
     this.videoClassInfoHandler,
     this.videoPointInfoHandler,
@@ -21,6 +23,7 @@ class FakeIlearnApi extends IlearnApi {
   final Future<List<Term>> Function()? termListHandler;
   final Future<ClassListData> Function(int termYear, int term)?
   classListHandler;
+  final Future<TimetableData> Function(int? currentWeek)? timetableWeekHandler;
   final Future<List<LiveRecord>> Function(String teachClassId, String termId)?
   liveAndRecordListHandler;
   final Future<VideoClassInfo> Function(String resourceId)?
@@ -32,6 +35,7 @@ class FakeIlearnApi extends IlearnApi {
   int classListCallCount = 0;
   int? lastTermYear;
   int? lastTerm;
+  final List<int?> timetableWeekCalls = [];
   String? lastTeachClassId;
   String? lastTermId;
   String? lastResourceId;
@@ -50,6 +54,25 @@ class FakeIlearnApi extends IlearnApi {
     return classListHandler?.call(termYear, term) ??
         Future.value(
           const ClassListData(pageConfig: PageConfig(), dataList: []),
+        );
+  }
+
+  @override
+  Future<TimetableData> timetableWeek([int? currentWeek]) {
+    timetableWeekCalls.add(currentWeek);
+    return timetableWeekHandler?.call(currentWeek) ??
+        Future.value(
+          const TimetableData(
+            startDate: '',
+            endDate: '',
+            weekNum: 1,
+            sectionNum: 0,
+            currentWeek: 1,
+            currentDate: '',
+            currentDay: 1,
+            sectionList: [],
+            timetableWeek: [],
+          ),
         );
   }
 
