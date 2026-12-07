@@ -11,6 +11,7 @@ import 'package:ilearn/models/class_list.dart';
 import 'package:ilearn/models/json_parsing.dart';
 import 'package:ilearn/models/live_record.dart';
 import 'package:ilearn/models/term.dart';
+import 'package:ilearn/models/timetable.dart';
 import 'package:ilearn/models/video_class_info.dart';
 import 'package:ilearn/models/video_point_info.dart';
 import 'package:ilearn/util/app_log.dart';
@@ -315,6 +316,97 @@ class IlearnApi {
     );
     final data = unwrapApiData(res.data ?? const {});
     return parseList(data['dataList'], Term.fromJson);
+  }
+
+  /// 获取首页周课表
+  ///
+  /// [currentWeek] 要查询的周次；不传时请求中该参数为空，由服务端返回当前周。
+  ///
+  /// 返回值结构：
+  /// ```
+  /// {
+  ///   "code": "1000",
+  ///   "status": "1",
+  ///   "message": "查询成功",
+  ///   "data": {
+  ///     "startDate": 学期开始日期,
+  ///     "endDate": 学期结束日期,
+  ///     "weekNum": 学期总周数,
+  ///     "sectionNum": 节次数,
+  ///     "currentWeek": 当前周次,
+  ///     "currentDate": 当前日期,
+  ///     "currentDay": 当前星期（1-7）,
+  ///     "sectionList": [
+  ///       {
+  ///         "section": 节次序号,
+  ///         "id": 节次ID,
+  ///         "timeRange": 上课时间范围
+  ///       }
+  ///     ],
+  ///     "timetableWeek": [
+  ///       {
+  ///         "currentDay": 星期（1-7）,
+  ///         "currentDate": 日期,
+  ///         "courseScheduleList": [        // 无课时为 null
+  ///           {
+  ///             "liveRecordName": 录播名称（无录播时为空）,
+  ///             "resourceId": 资源ID（无录播时为空）,
+  ///             "week": 星期（与 currentDay 相同）,
+  ///             "campusName": 校区名称,
+  ///             "weekTime": 当前周次（与 currentWeek 相同）,
+  ///             "currentDate": 课程日期,
+  ///             "isAllowDownload": 是否允许下载,
+  ///             "section": 节次，如 "3,4",
+  ///             "classNames": 班级/课程名称,
+  ///             "roomId": 教室ID,
+  ///             "livePath": 直播路径,
+  ///             "termId": 学期ID,
+  ///             "schoolId": 学校ID,
+  ///             "scheduleTimeStart": 计划开始时间,
+  ///             "startTime": 开始时间,
+  ///             "currentWeek": 当前周次,
+  ///             "id": 课程安排ID,
+  ///             "isNowPlay": 是否正在播放,
+  ///             "isAction": 是否进行中,
+  ///             "courseId": 课程ID,
+  ///             "scheduleTimeEnd": 计划结束时间,
+  ///             "liveStatus": 直播/录播状态（3=有录播，4=无录播）,
+  ///             "roomType": 教室类型,
+  ///             "timeRange": 时间范围,
+  ///             "openStatus": 开放状态,
+  ///             "teacherName": 教师姓名,
+  ///             "classIds": 班级ID,
+  ///             "campusCode": 校区代码,
+  ///             "isViewSch": 是否可查看课表,
+  ///             "roomName": 教室名称,
+  ///             "audioPath": 音频路径,
+  ///             "optStatus": 操作状态,
+  ///             "videoPath": 视频路径（JSON 字符串）,
+  ///             "buildingName": 教学楼名称,
+  ///             "courseName": 课程名称,
+  ///             "teacherId": 教师ID,
+  ///             "isOpen": 是否开放,
+  ///             "currentDay": 星期（1-7）,
+  ///             "createTime": 创建时间,
+  ///             "resourceCount": 资源数量,
+  ///             "schImgUrl": 课程封面URL,
+  ///             "timeScope": 时间段（am/pm）,
+  ///             "videoTimes": 视频时长（秒）,
+  ///             "endTime": 结束时间,
+  ///             "classType": 课堂类型
+  ///           }
+  ///         ]
+  ///       }
+  ///     ]
+  ///   }
+  /// }
+  /// ```
+  Future<TimetableData> timetableWeek([int? currentWeek]) async {
+    var res = await _dio.get<Map<String, dynamic>>(
+      '${AppConstants.httpsPrefix}${AppConstants.mainDomain}/studycenter/platform/homepage/timetable/week',
+      queryParameters: {'currentWeek': currentWeek ?? ''},
+    );
+    return TimetableData.fromJson(unwrapApiData(res.data ?? const {}));
   }
 
   /// 获取直播与录播列表
