@@ -427,12 +427,14 @@ class _TimetablePageState extends State<TimetablePage> {
     final room = course.roomName.isNotEmpty
         ? course.roomName
         : course.buildingName;
-    // 底色变浓后，文字用加深的同色系保证对比度。
+    // 玻璃主体整体偏亮，文字用加深的同色系保证对比度。
     final titleColor = Color.alphaBlend(
-      Colors.black.withValues(alpha: 0.28),
+      Colors.black.withValues(alpha: 0.32),
       color,
     );
     final borderRadius = BorderRadius.circular(7);
+    // 外圈描边占 0.9 的逻辑像素，内层圆角相应收一点。
+    final innerRadius = BorderRadius.circular(6.2);
     final showRoom = span.span >= 2 && room.isNotEmpty;
     // 标题和地点共用一段文本，行数直接按块高换算（上下内边距各 3，
     // 行高按较大的标题行 10 × 1.2 = 12 估），这样整块高度都能用来放字，
@@ -447,77 +449,117 @@ class _TimetablePageState extends State<TimetablePage> {
       right: 1.5,
       height: span.span * _rowHeight - 3,
       child: Container(
-        // 柔和的外投影，让课程块从网格背景上“浮”起来。
+        // 同色系柔光 + 细黑影，让玻璃块从网格上浮起来。
         decoration: BoxDecoration(
           borderRadius: borderRadius,
           boxShadow: [
             BoxShadow(
-              color: color.withValues(alpha: 0.28),
-              blurRadius: 8,
+              color: color.withValues(alpha: 0.32),
+              blurRadius: 10,
               spreadRadius: -2,
-              offset: const Offset(0, 3),
+              offset: const Offset(0, 4),
             ),
             BoxShadow(
-              color: Colors.black.withValues(alpha: 0.05),
+              color: Colors.black.withValues(alpha: 0.06),
               blurRadius: 2,
               offset: const Offset(0, 1),
             ),
           ],
         ),
-        child: Material(
-          type: MaterialType.transparency,
-          borderRadius: borderRadius,
-          clipBehavior: Clip.antiAlias,
-          child: Ink(
-            // 半透明渐变 + 白色描边，营造玻璃/亚克力质感。
-            decoration: BoxDecoration(
-              borderRadius: borderRadius,
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [
-                  Colors.white.withValues(alpha: 0.12),
-                  color.withValues(alpha: 0.62),
-                  color.withValues(alpha: 0.44),
-                ],
-                stops: const [0.0, 0.22, 1.0],
-              ),
-              border: Border.all(
-                color: Colors.white.withValues(alpha: 0.6),
-                width: 0.7,
-              ),
+        // 玻璃边缘：一层渐变白描边，左上受光最亮、向右下渐暗。
+        child: Container(
+          padding: const EdgeInsets.all(0.9),
+          decoration: BoxDecoration(
+            borderRadius: borderRadius,
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [
+                Colors.white.withValues(alpha: 0.85),
+                Colors.white.withValues(alpha: 0.3),
+                color.withValues(alpha: 0.18),
+              ],
+              stops: const [0.0, 0.55, 1.0],
             ),
-            child: InkWell(
-              onTap: () => _showCourseDetail(course),
-              child: Padding(
-                // 左右内边距压到最小，让每天只有几十像素宽的课程块也能多放字。
-                padding: const EdgeInsets.fromLTRB(4, 3, 3, 3),
-                child: Text.rich(
-                  TextSpan(
+          ),
+          child: ClipRRect(
+            borderRadius: innerRadius,
+            child: Material(
+              type: MaterialType.transparency,
+              child: Ink(
+                // 玻璃主体：左上透白（受光面），向右下逐渐饱和、微沉
+                // （厚玻璃的深色边缘），并保留一点透光让网格若隐若现。
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [
+                      Colors.white.withValues(alpha: 0.4),
+                      color.withValues(alpha: 0.66),
+                      color.withValues(alpha: 0.82),
+                      Color.alphaBlend(
+                        Colors.black.withValues(alpha: 0.1),
+                        color,
+                      ).withValues(alpha: 0.92),
+                    ],
+                    stops: const [0.0, 0.32, 0.62, 1.0],
+                  ),
+                ),
+                child: InkWell(
+                  onTap: () => _showCourseDetail(course),
+                  child: Stack(
                     children: [
-                      TextSpan(text: title),
-                      if (showRoom)
-                        TextSpan(
-                          text: '\n$room',
-                          style: TextStyle(
-                            fontSize: 8,
-                            height: 1.2,
-                            letterSpacing: 0,
-                            fontWeight: FontWeight.normal,
-                            color: Colors.grey[700],
+                      // 斜向的白色反光带，玻璃质感最明显的一层。
+                      Positioned.fill(
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                              colors: [
+                                Colors.white.withValues(alpha: 0.45),
+                                Colors.white.withValues(alpha: 0.08),
+                                Colors.transparent,
+                              ],
+                              stops: const [0.0, 0.3, 0.58],
+                            ),
                           ),
                         ),
+                      ),
+                      Padding(
+                        // 左右内边距压到最小，让每天只有几十像素宽的
+                        // 课程块也能多放字。
+                        padding: const EdgeInsets.fromLTRB(4, 3, 3, 3),
+                        child: Text.rich(
+                          TextSpan(
+                            children: [
+                              TextSpan(text: title),
+                              if (showRoom)
+                                TextSpan(
+                                  text: '\n$room',
+                                  style: TextStyle(
+                                    fontSize: 8,
+                                    height: 1.2,
+                                    letterSpacing: 0,
+                                    fontWeight: FontWeight.normal,
+                                    color: Colors.grey[700],
+                                  ),
+                                ),
+                            ],
+                          ),
+                          maxLines: maxLines,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 10,
+                            height: 1.2,
+                            fontWeight: FontWeight.w600,
+                            // 默认字距 0.25 会让每行差一点放不下 3 个汉字，这里收紧。
+                            letterSpacing: 0,
+                            color: titleColor,
+                          ),
+                        ),
+                      ),
                     ],
-                  ),
-                  maxLines: maxLines,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 10,
-                    height: 1.2,
-                    fontWeight: FontWeight.w600,
-                    // 默认字距 0.25 会让每行差一点放不下 3 个汉字，这里收紧。
-                    letterSpacing: 0,
-                    color: titleColor,
                   ),
                 ),
               ),
