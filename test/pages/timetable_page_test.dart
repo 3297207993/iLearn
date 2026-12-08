@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ilearn/models/timetable.dart';
 import 'package:ilearn/pages/timetable_page.dart';
@@ -9,6 +10,11 @@ import '../helpers/test_data.dart';
 
 void main() {
   Widget wrap(Widget child) => MaterialApp(home: Scaffold(body: child));
+
+  /// 课程块把标题和地点合在一段富文本里，按纯文本内容查找。
+  Finder courseText(String text) => find.byWidgetPredicate(
+    (widget) => widget is RichText && widget.text.toPlainText().contains(text),
+  );
 
   TimetableData buildWeek({
     int? requestedWeek,
@@ -54,9 +60,45 @@ void main() {
     expect(find.text('09-15 ~ 09-21'), findsOneWidget);
     expect(find.text('周一'), findsOneWidget);
     expect(find.text('周日'), findsOneWidget);
-    expect(find.text('数据结构'), findsOneWidget);
-    expect(find.text('A101'), findsOneWidget);
+    expect(courseText('数据结构'), findsOneWidget);
+    expect(courseText('A101'), findsOneWidget);
     expect(find.text('08:00'), findsOneWidget);
+  });
+
+  testWidgets('长课程名和地点在课程块内完整显示，不被行数上限截断', (tester) async {
+    // 常见手机宽度（360dp），列宽决定了每行能放几个字。
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 3.0;
+    addTearDown(tester.view.reset);
+
+    const courseName = '软件工程课程设计';
+    const roomName = '计算机软件实验室（三）301';
+    final fake = FakeIlearnApi(
+      timetableWeekHandler: (_) async => buildWeek(
+        mondayCourses: [
+          buildCourseSchedule(
+            section: '5,6,7,8',
+            courseName: courseName,
+            roomName: roomName,
+          ),
+        ],
+      ),
+    );
+    IlearnApi.instance = fake;
+
+    await tester.pumpWidget(wrap(const TimetablePage()));
+    await tester.pumpAndSettle();
+
+    final paragraph = tester.renderObject<RenderParagraph>(
+      courseText(courseName),
+    );
+    // 标题和地点都要显示完：地点在 8 号字下要占 4 行，必须能放得下。
+    expect(paragraph.text.toPlainText(), contains(roomName));
+    expect(paragraph.didExceedMaxLines, isFalse);
+    // 每行至少放得下 3 个汉字（标题字号 10）。
+    expect(paragraph.size.width, greaterThanOrEqualTo(30));
+    // 四节高（68 × 4 - 3）的课程块里，文字要能用掉 7 行左右。
+    expect(paragraph.size.height, greaterThan(7 * 9.6));
   });
 
   testWidgets('切换周次与回到本周会重新请求接口', (tester) async {
@@ -105,7 +147,7 @@ void main() {
     await tester.pumpWidget(wrap(const TimetablePage()));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('数据结构'));
+    await tester.tap(courseText('数据结构'));
     await tester.pumpAndSettle();
 
     expect(find.text('张三'), findsOneWidget);
@@ -130,7 +172,7 @@ void main() {
     await tester.pumpWidget(wrap(const TimetablePage()));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('数据结构'));
+    await tester.tap(courseText('数据结构'));
     await tester.pumpAndSettle();
 
     final button = tester.widget<FilledButton>(

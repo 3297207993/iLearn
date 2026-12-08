@@ -16,6 +16,11 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  /// 课表课程块把标题和地点合在一段富文本里，按纯文本内容查找。
+  Finder courseBlockText(String text) => find.byWidgetPredicate(
+    (widget) => widget is RichText && widget.text.toPlainText().contains(text),
+  );
+
   testWidgets('底部导航默认展示课表并可切换到课程回放', (tester) async {
     final fake = FakeIlearnApi(
       termListHandler: () async => [buildTerm(id: 'term-1', selected: true)],
@@ -45,7 +50,7 @@ void main() {
     expect(find.text('课表'), findsOneWidget);
     expect(find.text('课程回放'), findsOneWidget);
     expect(find.text('第3周'), findsOneWidget);
-    expect(find.text('高等数学'), findsOneWidget);
+    expect(courseBlockText('高等数学'), findsOneWidget);
     // 未选中的 Tab 处于 offstage，不应被找到。
     expect(find.text('数据结构'), findsNothing);
 
@@ -55,7 +60,7 @@ void main() {
 
     await tester.tap(find.text('课表'));
     await tester.pumpAndSettle();
-    expect(find.text('高等数学'), findsOneWidget);
+    expect(courseBlockText('高等数学'), findsOneWidget);
     expect(find.text('数据结构'), findsNothing);
   });
 

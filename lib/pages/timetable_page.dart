@@ -433,6 +433,14 @@ class _TimetablePageState extends State<TimetablePage> {
       color,
     );
     final borderRadius = BorderRadius.circular(7);
+    final showRoom = span.span >= 2 && room.isNotEmpty;
+    // 标题和地点共用一段文本，行数直接按块高换算（上下内边距各 3，
+    // 行高按较大的标题行 10 × 1.2 = 12 估），这样整块高度都能用来放字，
+    // 不会因为某一段的行数上限提前出现省略号。
+    final maxLines = ((span.span * _rowHeight - 3 - 6) / 12)
+        .floor()
+        .clamp(1, 50)
+        .toInt();
     return Positioned(
       top: span.start * _rowHeight + 1.5,
       left: 1.5,
@@ -482,31 +490,35 @@ class _TimetablePageState extends State<TimetablePage> {
             child: InkWell(
               onTap: () => _showCourseDetail(course),
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(5, 4, 4, 4),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      maxLines: span.span >= 2 ? 3 : 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 10,
-                        height: 1.2,
-                        fontWeight: FontWeight.w600,
-                        color: titleColor,
-                      ),
-                    ),
-                    if (span.span >= 2 && room.isNotEmpty) ...[
-                      const SizedBox(height: 2),
-                      Text(
-                        room,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: 8, color: Colors.grey[700]),
-                      ),
+                // 左右内边距压到最小，让每天只有几十像素宽的课程块也能多放字。
+                padding: const EdgeInsets.fromLTRB(4, 3, 3, 3),
+                child: Text.rich(
+                  TextSpan(
+                    children: [
+                      TextSpan(text: title),
+                      if (showRoom)
+                        TextSpan(
+                          text: '\n$room',
+                          style: TextStyle(
+                            fontSize: 8,
+                            height: 1.2,
+                            letterSpacing: 0,
+                            fontWeight: FontWeight.normal,
+                            color: Colors.grey[700],
+                          ),
+                        ),
                     ],
-                  ],
+                  ),
+                  maxLines: maxLines,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 10,
+                    height: 1.2,
+                    fontWeight: FontWeight.w600,
+                    // 默认字距 0.25 会让每行差一点放不下 3 个汉字，这里收紧。
+                    letterSpacing: 0,
+                    color: titleColor,
+                  ),
                 ),
               ),
             ),
