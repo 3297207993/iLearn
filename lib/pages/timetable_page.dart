@@ -5,7 +5,7 @@ import 'video_player_page.dart';
 
 /// 周课表页面。
 ///
-/// 以「节次 × 星期」网格展示当前学期的课程安排，支持切换周次、
+/// 以「节次 × 星期」网格展示当前学期的课程安排，支持左右滑动或按钮切换周次、
 /// 回到本周与下拉刷新；点击课程可查看详情，有录播资源时可直接观看回放。
 class TimetablePage extends StatefulWidget {
   const TimetablePage({super.key});
@@ -45,81 +45,237 @@ class _TimetablePageState extends State<TimetablePage> {
     Color(0xFF6D4C41),
   ];
 
-  TimetableData? _data;
+  /// 已加载的各周课表，key 为周次；滑动切换时优先复用，避免重复请求。
+  final Map<int, TimetableData> _weekData = {};
+
+  /// 正在请求的周次，用于页内加载态与请求去重。
+  final Set<int> _loadingWeeks = {};
+
+  /// 加载失败的周次与提示信息。
+  final Map<int, String> _weekErrors = {};
+
   int? _selectedWeek;
 
   /// 服务端返回的真实当前周，用于「本周」按钮与当天高亮。
   /// 只有不带周次参数的请求才能拿到这个值，因此首次加载时记录。
   int? _actualCurrentWeek;
-  bool _isLoading = true;
-  String? _error;
 
-  /// 请求序号，用于丢弃快速切换周次时过期的响应。
-  int _requestId = 0;
+  /// 学期总周数，取自接口返回。
+  int? _weekCount;
+
+  /// 横向分页控制器，每周一页。
+  PageController? _pageController;
+
+  bool _isInitialLoading = true;
+  String? _initialError;
 
   @override
   void initState() {
     super.initState();
-    _loadWeek();
+    _loadInitialWeek();
   }
 
-  /// 加载课表。[week] 为空时由服务端返回当前周。
-  Future<void> _loadWeek({int? week}) async {
-    final requestId = ++_requestId;
+  @override
+  void dispose() {
+    _pageController?.dispose();
+    super.dispose();
+  }
+
+  int get _totalWeeks {
+    final count = _weekCount;
+    return count != null && count > 0 ? count : 1;
+  }
+
+  int get _serverCurrentWeek => _actualCurrentWeek ?? _selectedWeek ?? 1;
+
+  int _pageIndexOf(int week) => (week - 1).clamp(0, _totalWeeks - 1).toInt();
+
+  /// 首次加载：不带周次参数，由服务端返回当前周。
+  Future<void> _loadInitialWeek() async {
     setState(() {
-      if (week != null) _selectedWeek = week;
-      _isLoading = true;
-      _error = null;
+      _isInitialLoading = true;
+      _initialError = null;
+    });
+    try {
+      final data = await _api.timetableWeek();
+      if (!mounted) return;
+      final week = data.currentWeek > 0 ? data.currentWeek : 1;
+      setState(() {
+        _isInitialLoading = false;
+        _weekCount = data.weekNum > 0 ? data.weekNum : week;
+        _actualCurrentWeek = week;
+        _selectedWeek = week;
+        _weekData[week] = data;
+        _pageController ??= PageController(initialPage: _pageIndexOf(week));
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isInitialLoading = false;
+        _initialError = '加载课表失败';
+      });
+    }
+  }
+
+  /// 请求并缓存指定周次的课表。
+  Future<void> _loadWeek(int week) async {
+    if (_loadingWeeks.contains(week)) return;
+    setState(() {
+      _loadingWeeks.add(week);
+      _weekErrors.remove(week);
     });
     try {
       final data = await _api.timetableWeek(week);
-      if (!mounted || requestId != _requestId) return;
+      if (!mounted) return;
       setState(() {
-        _data = data;
-        final serverWeek = data.currentWeek > 0 ? data.currentWeek : null;
-        if (week == null) {
-          _actualCurrentWeek = serverWeek ?? _selectedWeek ?? 1;
-        }
-        _selectedWeek = week ?? serverWeek ?? _actualCurrentWeek ?? 1;
-        _isLoading = false;
+        _loadingWeeks.remove(week);
+        if (data.weekNum > 0) _weekCount = data.weekNum;
+        _weekData[week] = data;
       });
     } catch (e) {
-      if (!mounted || requestId != _requestId) return;
+      if (!mounted) return;
       setState(() {
-        _error = '加载课表失败';
-        _isLoading = false;
+        _loadingWeeks.remove(week);
+        _weekErrors[week] = '加载课表失败';
+      });
+    }
+  }
+
+  /// 确保某周数据已经加载或正在加载。
+  void _ensureWeekLoaded(int week) {
+    if (week < 1 || week > _totalWeeks) return;
+    if (_weekData.containsKey(week) || _loadingWeeks.contains(week)) return;
+    _loadWeek(week);
+  }
+
+  /// 切到指定周次：已缓存的周直接展示，未缓存的周按需请求。
+  void _goToWeek(int week) {
+    final controller = _pageController;
+    if (controller == null) return;
+    final target = week.clamp(1, _totalWeeks).toInt();
+    if (_selectedWeek != target) {
+      setState(() => _selectedWeek = target);
+    }
+    _ensureWeekLoaded(target);
+    if (!controller.hasClients) return;
+    final targetPage = _pageIndexOf(target);
+    final currentPage = controller.page?.round();
+    if (currentPage == targetPage) return;
+    // 跨多周时直接跳页，避免动画扫过中间各周触发多余请求。
+    if (currentPage != null && (currentPage - targetPage).abs() > 1) {
+      controller.jumpToPage(targetPage);
+      return;
+    }
+    controller.animateToPage(
+      targetPage,
+      duration: const Duration(milliseconds: 260),
+      curve: Curves.easeOutCubic,
+    );
+  }
+
+  void _onPageChanged(int index) {
+    final week = index + 1;
+    if (_selectedWeek != week) {
+      setState(() => _selectedWeek = week);
+    }
+    _ensureWeekLoaded(week);
+  }
+
+  /// 回到本周：跳到已知的当前周，并重新向服务端确认当前周次。
+  void _backToCurrentWeek() {
+    _goToWeek(_serverCurrentWeek);
+    _refreshCurrentWeek();
+  }
+
+  /// 不带周次参数重新请求，用于「本周」按钮与发现跨周后的当前周变化。
+  Future<void> _refreshCurrentWeek() async {
+    final knownWeek = _serverCurrentWeek;
+    setState(() {
+      _loadingWeeks.add(knownWeek);
+      _weekErrors.remove(knownWeek);
+    });
+    try {
+      final data = await _api.timetableWeek();
+      if (!mounted) return;
+      final week = data.currentWeek > 0 ? data.currentWeek : knownWeek;
+      setState(() {
+        _loadingWeeks.remove(knownWeek);
+        if (data.weekNum > 0) _weekCount = data.weekNum;
+        _actualCurrentWeek = week;
+        _weekData[week] = data;
+        _selectedWeek = week;
+      });
+      _goToWeek(week);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loadingWeeks.remove(knownWeek);
+        _weekErrors[knownWeek] = '加载课表失败';
       });
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final data = _data;
+    if (_isInitialLoading) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (_initialError != null && _weekData.isEmpty) {
+      return _buildInitialError();
+    }
+    final controller = _pageController;
+    if (controller == null) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    final selected = (_selectedWeek ?? _serverCurrentWeek)
+        .clamp(1, _totalWeeks)
+        .toInt();
     return Column(
       children: [
-        if (data != null) _buildWeekHeader(data),
-        if (_isLoading && data != null)
+        _buildWeekHeader(selected),
+        if (_loadingWeeks.contains(selected))
           const LinearProgressIndicator(minHeight: 2),
         Expanded(
-          child: _error != null
-              ? _buildError()
-              : data == null
-              ? const Center(child: CircularProgressIndicator())
-              : _buildGrid(data),
+          child: PageView.builder(
+            controller: controller,
+            itemCount: _totalWeeks,
+            onPageChanged: _onPageChanged,
+            itemBuilder: (context, index) => _buildWeekPage(index + 1),
+          ),
         ),
       ],
     );
   }
 
-  Widget _buildError() {
+  Widget _buildInitialError() {
     return Center(
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Text(_error!, style: const TextStyle(color: Colors.red)),
+          Text(_initialError!, style: const TextStyle(color: Colors.red)),
+          const SizedBox(height: 16),
+          ElevatedButton(onPressed: _loadInitialWeek, child: const Text('重试')),
+        ],
+      ),
+    );
+  }
+
+  /// 单周页面：已加载的周直接展示网格，未加载的周显示加载 / 错误态。
+  Widget _buildWeekPage(int week) {
+    final data = _weekData[week];
+    if (data != null) return _buildGrid(data, week);
+    final error = _weekErrors[week];
+    if (error == null) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    return Center(
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Text(error, style: const TextStyle(color: Colors.red)),
           const SizedBox(height: 16),
           ElevatedButton(
-            onPressed: () => _loadWeek(week: _selectedWeek),
+            onPressed: () => _loadWeek(week),
             child: const Text('重试'),
           ),
         ],
@@ -127,23 +283,10 @@ class _TimetablePageState extends State<TimetablePage> {
     );
   }
 
-  int get _weekCount {
-    final data = _data;
-    if (data == null || data.weekNum <= 0) {
-      return _selectedWeek ?? 1;
-    }
-    return data.weekNum;
-  }
-
-  int get _serverCurrentWeek => _actualCurrentWeek ?? _data?.currentWeek ?? 1;
-
-  Widget _buildWeekHeader(TimetableData data) {
-    final weekCount = _weekCount;
-    final selected = (_selectedWeek ?? _serverCurrentWeek)
-        .clamp(1, weekCount)
-        .toInt();
+  Widget _buildWeekHeader(int selected) {
     final isCurrentWeek = selected == _serverCurrentWeek;
-    final dateRange = _weekDateRange(data);
+    final data = _weekData[selected];
+    final dateRange = data == null ? '' : _weekDateRange(data);
     return Padding(
       padding: const EdgeInsets.fromLTRB(4, 2, 12, 2),
       child: Row(
@@ -151,9 +294,7 @@ class _TimetablePageState extends State<TimetablePage> {
           IconButton(
             visualDensity: VisualDensity.compact,
             tooltip: '上一周',
-            onPressed: selected > 1 && !_isLoading
-                ? () => _loadWeek(week: selected - 1)
-                : null,
+            onPressed: selected > 1 ? () => _goToWeek(selected - 1) : null,
             icon: const Icon(Icons.chevron_left),
           ),
           DropdownButtonHideUnderline(
@@ -164,31 +305,26 @@ class _TimetablePageState extends State<TimetablePage> {
                 context,
               ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold),
               items: [
-                for (var week = 1; week <= weekCount; week++)
+                for (var week = 1; week <= _totalWeeks; week++)
                   DropdownMenuItem(value: week, child: Text('第$week周')),
               ],
-              onChanged: _isLoading
-                  ? null
-                  : (week) {
-                      if (week != null && week != selected) {
-                        _loadWeek(week: week);
-                      }
-                    },
+              onChanged: (week) {
+                if (week != null && week != selected) {
+                  _goToWeek(week);
+                }
+              },
             ),
           ),
           IconButton(
             visualDensity: VisualDensity.compact,
             tooltip: '下一周',
-            onPressed: selected < weekCount && !_isLoading
-                ? () => _loadWeek(week: selected + 1)
+            onPressed: selected < _totalWeeks
+                ? () => _goToWeek(selected + 1)
                 : null,
             icon: const Icon(Icons.chevron_right),
           ),
           if (!isCurrentWeek)
-            TextButton(
-              onPressed: _isLoading ? null : () => _loadWeek(),
-              child: const Text('本周'),
-            ),
+            TextButton(onPressed: _backToCurrentWeek, child: const Text('本周')),
           const Spacer(),
           if (dateRange.isNotEmpty)
             Flexible(
@@ -222,7 +358,7 @@ class _TimetablePageState extends State<TimetablePage> {
     return text;
   }
 
-  Widget _buildGrid(TimetableData data) {
+  Widget _buildGrid(TimetableData data, int week) {
     final sectionList = data.sectionList.isNotEmpty
         ? data.sectionList
         : List<SectionTime>.generate(
@@ -238,18 +374,19 @@ class _TimetablePageState extends State<TimetablePage> {
     final dayMap = <int, TimetableDay>{
       for (final day in data.timetableWeek) day.currentDay: day,
     };
-    final isCurrentWeek =
-        (_selectedWeek ?? _serverCurrentWeek) == _serverCurrentWeek;
+    final isCurrentWeek = week == _serverCurrentWeek;
     final today = data.currentDay;
     final theme = Theme.of(context);
 
     return Column(
       children: [
-        _buildDayHeaders(data, dayMap),
+        _buildDayHeaders(data, dayMap, week),
         Expanded(
           child: RefreshIndicator(
-            onRefresh: () => _loadWeek(week: _selectedWeek),
+            onRefresh: () => _loadWeek(week),
             child: SingleChildScrollView(
+              // 每个周次独立记住纵向滚动位置，滑回来时不用重新找节次。
+              key: PageStorageKey<int>(week),
               physics: const AlwaysScrollableScrollPhysics(),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -282,10 +419,13 @@ class _TimetablePageState extends State<TimetablePage> {
     );
   }
 
-  Widget _buildDayHeaders(TimetableData data, Map<int, TimetableDay> dayMap) {
+  Widget _buildDayHeaders(
+    TimetableData data,
+    Map<int, TimetableDay> dayMap,
+    int week,
+  ) {
     final theme = Theme.of(context);
-    final isCurrentWeek =
-        (_selectedWeek ?? _serverCurrentWeek) == _serverCurrentWeek;
+    final isCurrentWeek = week == _serverCurrentWeek;
     return Row(
       children: [
         const SizedBox(width: _timeColumnWidth, height: _dayHeaderHeight),

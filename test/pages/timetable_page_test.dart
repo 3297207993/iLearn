@@ -126,6 +126,30 @@ void main() {
     expect(find.text('本周'), findsNothing);
   });
 
+  testWidgets('左右滑动切换上周 / 下周', (tester) async {
+    final fake = FakeIlearnApi(
+      timetableWeekHandler: (week) async => buildWeek(requestedWeek: week),
+    );
+    IlearnApi.instance = fake;
+
+    await tester.pumpWidget(wrap(const TimetablePage()));
+    await tester.pumpAndSettle();
+    expect(fake.timetableWeekCalls, [null]);
+    expect(find.text('第3周'), findsOneWidget);
+
+    // 向左滑动 → 下一周
+    await tester.fling(find.byType(PageView), const Offset(-300, 0), 1000);
+    await tester.pumpAndSettle();
+    expect(fake.timetableWeekCalls, [null, 4]);
+    expect(find.text('第4周'), findsOneWidget);
+
+    // 向右滑动 → 上一周，已缓存的周不再重复请求
+    await tester.fling(find.byType(PageView), const Offset(300, 0), 1000);
+    await tester.pumpAndSettle();
+    expect(fake.timetableWeekCalls, [null, 4]);
+    expect(find.text('第3周'), findsOneWidget);
+  });
+
   testWidgets('点击课程弹出详情并可观看回放', (tester) async {
     final fake = FakeIlearnApi(
       timetableWeekHandler: (_) async => buildWeek(
