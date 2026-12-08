@@ -427,46 +427,88 @@ class _TimetablePageState extends State<TimetablePage> {
     final room = course.roomName.isNotEmpty
         ? course.roomName
         : course.buildingName;
+    // 底色变浓后，文字用加深的同色系保证对比度。
+    final titleColor = Color.alphaBlend(
+      Colors.black.withValues(alpha: 0.28),
+      color,
+    );
+    final borderRadius = BorderRadius.circular(7);
     return Positioned(
       top: span.start * _rowHeight + 1.5,
       left: 1.5,
       right: 1.5,
       height: span.span * _rowHeight - 3,
-      child: Material(
-        color: color.withValues(alpha: 0.14),
-        borderRadius: BorderRadius.circular(5),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: () => _showCourseDetail(course),
-          child: Container(
-            decoration: BoxDecoration(
-              border: Border(left: BorderSide(color: color, width: 3)),
+      child: Container(
+        // 柔和的外投影，让课程块从网格背景上“浮”起来。
+        decoration: BoxDecoration(
+          borderRadius: borderRadius,
+          boxShadow: [
+            BoxShadow(
+              color: color.withValues(alpha: 0.28),
+              blurRadius: 8,
+              spreadRadius: -2,
+              offset: const Offset(0, 3),
             ),
-            padding: const EdgeInsets.fromLTRB(4, 3, 3, 3),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  maxLines: span.span >= 2 ? 3 : 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 10,
-                    height: 1.2,
-                    fontWeight: FontWeight.w600,
-                    color: color,
-                  ),
-                ),
-                if (span.span >= 2 && room.isNotEmpty) ...[
-                  const SizedBox(height: 2),
-                  Text(
-                    room,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 8, color: Colors.grey[700]),
-                  ),
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.05),
+              blurRadius: 2,
+              offset: const Offset(0, 1),
+            ),
+          ],
+        ),
+        child: Material(
+          type: MaterialType.transparency,
+          borderRadius: borderRadius,
+          clipBehavior: Clip.antiAlias,
+          child: Ink(
+            // 半透明渐变 + 白色描边，营造玻璃/亚克力质感。
+            decoration: BoxDecoration(
+              borderRadius: borderRadius,
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  Colors.white.withValues(alpha: 0.12),
+                  color.withValues(alpha: 0.62),
+                  color.withValues(alpha: 0.44),
                 ],
-              ],
+                stops: const [0.0, 0.22, 1.0],
+              ),
+              border: Border.all(
+                color: Colors.white.withValues(alpha: 0.6),
+                width: 0.7,
+              ),
+            ),
+            child: InkWell(
+              onTap: () => _showCourseDetail(course),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(5, 4, 4, 4),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      maxLines: span.span >= 2 ? 3 : 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 10,
+                        height: 1.2,
+                        fontWeight: FontWeight.w600,
+                        color: titleColor,
+                      ),
+                    ),
+                    if (span.span >= 2 && room.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        room,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 8, color: Colors.grey[700]),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
             ),
           ),
         ),
